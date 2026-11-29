@@ -35,12 +35,25 @@ export interface ProcessPaymentParams {
   onProgress?: (message: string, step: 'setup' | 'auth' | 'pay' | 'done' | 'error') => void;
 }
 
+export interface ThreeDSSetupResult {
+  referenceId: string;
+  accessToken?: string;
+  deviceDataCollectionUrl?: string;
+}
+
+export interface ThreeDSChallengeData {
+  stepUpUrl: string;
+  accessToken: string;
+  authenticationTransactionId: string;
+  orderCode: string;
+}
+
 export interface CyberSourcePaymentResult {
   success: boolean;
   transactionId: string;
   authId?: string;
   approvalCode?: string;
-  status: 'AUTHORIZED' | 'DECLINED' | 'ERROR';
+  status: 'AUTHORIZED' | 'DECLINED' | 'ERROR' | 'PENDING_AUTHENTICATION';
   brand: 'Visa' | 'MasterCard' | 'American Express' | 'Desconocida';
   last4: string;
   amount: number;
@@ -48,6 +61,7 @@ export interface CyberSourcePaymentResult {
   orderCode: string;
   submitTimeUtc: string;
   message?: string;
+  challenge?: ThreeDSChallengeData;
   rawResponse?: any;
 }
 
@@ -168,17 +182,12 @@ class CyberSourceService {
     return { eligible: true };
   }
 
-  /**
-   * Procesa el pago de forma segura a través del servidor proxy serverless (Google Apps Script)
-   * garantizando que las llaves HMAC nunca viajen en el navegador del usuario y superando restricciones CORS.
-   */
-  public async processPayment(params: ProcessPaymentParams): Promise<CyberSourcePaymentResult> {
-    const { card, customer, amount, currency = 'GTQ', orderCode, cuotas = 1, onProgress } = params;
+  private buildBasePayload(params: ProcessPaymentParams) {
+    const { card, customer, amount, currency = 'GTQ', orderCode, cuotas = 1 } = params;
     const cleanCardNumber = card.number.replace(/\D/g, '');
     const { brand, typeCode } = this.detectCardBrand(cleanCardNumber);
     const last4 = cleanCardNumber.slice(-4);
 
-    // 1. Validaciones previas
     if (!this.validateLuhn(cleanCardNumber)) {
       throw new Error('El número de tarjeta ingresado no es válido. Verifica los dígitos.');
     }
@@ -188,83 +197,216 @@ class CyberSourceService {
       throw new Error(cuotasCheck.message || 'La tarjeta no es elegible para cuotas.');
     }
 
-    onProgress?.('Iniciando conexión segura con CyberSource / BAC...', 'setup');
-
-    // Desglose de nombres
-    const nameParts = (card.cardholderName || customer.firstName || 'Socio').trim().split(' ');
+    const nameParts = (card.cardholderName || customer.firstName || 'Socio').trim().split(/\s+/);
     const firstName = nameParts[0] || 'Socio';
     const lastName = nameParts.slice(1).join(' ') || (customer.lastName || 'León');
 
-    const payload = {
-      action: 'cybersource_3ds_payment',
-      isTestMode: this.config.isTestMode,
-      merchantId: this.getMerchantId(),
-      orderCode,
-      concept: params.concept,
-      cuotas,
-      amount: amount.toFixed(2),
+    return {
+      brand,
+      last4,
+      amount,
       currency,
-      card: {
-        number: cleanCardNumber,
-        type: typeCode,
-        expirationMonth: card.expirationMonth.padStart(2, '0'),
-        expirationYear: card.expirationYear.length === 2 ? `20${card.expirationYear}` : card.expirationYear,
-        securityCode: card.securityCode
-      },
-      customer: {
-        firstName,
-        lastName,
-        email: customer.email || 'socio@clubdeleonesquetzaltenango.org',
-        phoneNumber: customer.phoneNumber || '50200000000',
-        address: customer.address || 'Quetzaltenango',
-        city: customer.city || 'Quetzaltenango',
-        country: customer.country || 'GT'
-      },
-      device: {
-        ipAddress: '186.151.60.10',
-        httpAcceptContent: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        httpBrowserLanguage: typeof navigator !== 'undefined' ? (navigator.language || 'es-GT') : 'es-GT',
-        httpBrowserColorDepth: typeof window !== 'undefined' ? String(window.screen?.colorDepth || 24) : '24',
-        httpBrowserScreenHeight: typeof window !== 'undefined' ? String(window.screen?.height || 1080) : '1080',
-        httpBrowserScreenWidth: typeof window !== 'undefined' ? String(window.screen?.width || 1920) : '1920',
-        httpBrowserTimeDifference: String(new Date().getTimezoneOffset()),
-        userAgentBrowserValue: typeof navigator !== 'undefined' ? navigator.userAgent : 'Mozilla/5.0'
+      orderCode,
+      base: {
+        isTestMode: this.config.isTestMode,
+        merchantId: this.getMerchantId(),
+        orderCode,
+        concept: params.concept,
+        cuotas,
+        amount: amount.toFixed(2),
+        currency,
+        card: {
+          number: cleanCardNumber,
+          type: typeCode,
+          expirationMonth: card.expirationMonth.padStart(2, '0'),
+          expirationYear: card.expirationYear.length === 2 ? `20${card.expirationYear}` : card.expirationYear,
+          securityCode: card.securityCode
+        },
+        customer: {
+          firstName,
+          lastName,
+          email: customer.email || 'socio@clubdeleonesquetzaltenango.org',
+          phoneNumber: customer.phoneNumber || '50200000000',
+          address: customer.address || 'Quetzaltenango',
+          city: customer.city || 'Quetzaltenango',
+          country: customer.country || 'GT'
+        },
+        device: {
+          ipAddress: '186.151.60.10',
+          httpAcceptContent: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          httpBrowserLanguage: typeof navigator !== 'undefined' ? (navigator.language || 'es-GT') : 'es-GT',
+          httpBrowserColorDepth: typeof window !== 'undefined' ? String(window.screen?.colorDepth || 24) : '24',
+          httpBrowserScreenHeight: typeof window !== 'undefined' ? String(window.screen?.height || 1080) : '1080',
+          httpBrowserScreenWidth: typeof window !== 'undefined' ? String(window.screen?.width || 1920) : '1920',
+          httpBrowserTimeDifference: String(new Date().getTimezoneOffset()),
+          userAgentBrowserValue: typeof navigator !== 'undefined' ? navigator.userAgent : 'Mozilla/5.0',
+          httpBrowserJavaEnabled: false,
+          httpBrowserJavaScriptEnabled: true
+        }
       }
     };
+  }
 
-    onProgress?.('Autenticando con 3D Secure...', 'auth');
-
+  private async postToProxy(payload: Record<string, any>): Promise<any> {
     const proxyUrl = this.config.googleScriptUrl || DEFAULT_GOOGLE_SCRIPT_URL;
+    const response = await fetch(proxyUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8', // Requerido por Google Apps Script para evitar preflight CORS estricto
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const responseText = await response.text();
+    try {
+      return JSON.parse(responseText);
+    } catch {
+      console.warn('Respuesta no JSON del proxy de Google Apps Script:', responseText);
+      throw new Error('No se recibió respuesta válida del procesador de pagos. Verifica la conexión con el servidor.');
+    }
+  }
+
+  /**
+   * PASO 1 (3DS 2.x): Authentication Setup -> devuelve referenceId, accessToken y deviceDataCollectionUrl
+   */
+  public async setup3DS(params: ProcessPaymentParams): Promise<ThreeDSSetupResult> {
+    const { base } = this.buildBasePayload(params);
+    params.onProgress?.('Iniciando verificación 3D Secure con BAC...', 'setup');
+    const resultData = await this.postToProxy({
+      ...base,
+      action: 'cybersource_3ds_setup'
+    });
+
+    if (resultData.status === 'error' || resultData.success === false) {
+      throw new Error(resultData.message || resultData.reason || 'Error iniciando verificación 3D Secure.');
+    }
+
+    return {
+      referenceId: resultData.referenceId || '',
+      accessToken: resultData.accessToken || '',
+      deviceDataCollectionUrl: resultData.deviceDataCollectionUrl || ''
+    };
+  }
+
+  /**
+   * PASO 3 (3DS 2.x): Check Enrollment y Pago directo (si es frictionless) o reto OTP (si devuelve PENDING_AUTHENTICATION)
+   */
+  public async enrollAndPay3DS(params: ProcessPaymentParams, referenceId: string): Promise<CyberSourcePaymentResult> {
+    const { base, brand, last4, amount, currency, orderCode } = this.buildBasePayload(params);
+    const proxyUrl = this.config.googleScriptUrl || DEFAULT_GOOGLE_SCRIPT_URL;
+    params.onProgress?.('Autenticando tarjeta con 3D Secure 2.0...', 'auth');
+
+    const resultData = await this.postToProxy({
+      ...base,
+      action: 'cybersource_3ds_enroll_and_pay',
+      referenceId,
+      returnUrl: `${proxyUrl}?action=3ds_stepup_return`
+    });
+
+    if (resultData.status === 'PENDING_AUTHENTICATION' && resultData.stepUpUrl && resultData.accessToken) {
+      return {
+        success: false,
+        status: 'PENDING_AUTHENTICATION',
+        transactionId: resultData.authenticationTransactionId || '',
+        brand,
+        last4,
+        amount,
+        currency,
+        orderCode,
+        submitTimeUtc: new Date().toISOString(),
+        challenge: {
+          stepUpUrl: resultData.stepUpUrl,
+          accessToken: resultData.accessToken,
+          authenticationTransactionId: resultData.authenticationTransactionId,
+          orderCode
+        },
+        rawResponse: resultData
+      };
+    }
+
+    if (resultData.status === 'error' || resultData.success === false) {
+      const errorMsg = resultData.message || resultData.reason || 'La transacción fue declinada por el banco emisor.';
+      params.onProgress?.(errorMsg, 'error');
+      throw new Error(errorMsg);
+    }
+
+    params.onProgress?.('¡Pago Aprobado y Confirmado!', 'done');
+    return {
+      success: true,
+      transactionId: resultData.transactionId || resultData.id || `cs-${Date.now()}`,
+      authId: resultData.authId,
+      approvalCode: resultData.approvalCode || resultData.processorInformation?.approvalCode || 'APROBADA',
+      status: 'AUTHORIZED',
+      brand,
+      last4,
+      amount,
+      currency,
+      orderCode,
+      submitTimeUtc: resultData.submitTimeUtc || new Date().toISOString(),
+      rawResponse: resultData
+    };
+  }
+
+  /**
+   * PASO 5 (3DS 2.x): Validar reto OTP/SMS (/risk/v1/authentication-results) y completar cobro (/pts/v2/payments)
+   */
+  public async validateAndPay3DS(
+    params: ProcessPaymentParams,
+    authenticationTransactionId: string
+  ): Promise<CyberSourcePaymentResult> {
+    const { base, brand, last4, amount, currency, orderCode } = this.buildBasePayload(params);
+    params.onProgress?.('Validando autenticación bancaria y completando pago...', 'pay');
+
+    const resultData = await this.postToProxy({
+      ...base,
+      action: 'cybersource_3ds_validate_and_pay',
+      authenticationTransactionId
+    });
+
+    if (resultData.status === 'error' || resultData.success === false) {
+      const errorMsg = resultData.message || resultData.reason || 'No se pudo completar la autenticación 3D Secure.';
+      params.onProgress?.(errorMsg, 'error');
+      throw new Error(errorMsg);
+    }
+
+    params.onProgress?.('¡Pago Aprobado y Confirmado!', 'done');
+    return {
+      success: true,
+      transactionId: resultData.transactionId || resultData.id || `cs-${Date.now()}`,
+      authId: resultData.authId,
+      approvalCode: resultData.approvalCode || resultData.processorInformation?.approvalCode || 'APROBADA',
+      status: 'AUTHORIZED',
+      brand,
+      last4,
+      amount,
+      currency,
+      orderCode,
+      submitTimeUtc: resultData.submitTimeUtc || new Date().toISOString(),
+      rawResponse: resultData
+    };
+  }
+
+  /**
+   * Procesa el pago en una sola llamada (retrocompatible para integraciones simples)
+   */
+  public async processPayment(params: ProcessPaymentParams): Promise<CyberSourcePaymentResult> {
+    const { base, brand, last4, amount, currency, orderCode } = this.buildBasePayload(params);
+    params.onProgress?.('Iniciando conexión segura con CyberSource / BAC...', 'setup');
+    params.onProgress?.('Autenticando con 3D Secure...', 'auth');
 
     try {
-      const response = await fetch(proxyUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8', // Requerido por Google Apps Script para evitar preflight CORS estricto
-        },
-        body: JSON.stringify(payload)
+      const resultData = await this.postToProxy({
+        ...base,
+        action: 'cybersource_3ds_payment'
       });
-
-      const responseText = await response.text();
-      let resultData: any;
-
-      try {
-        resultData = JSON.parse(responseText);
-      } catch (parseErr) {
-        // Si el script devolvió texto plano o error HTML
-        console.warn('Respuesta no JSON del proxy de Google Apps Script:', responseText);
-        throw new Error('No se recibió respuesta válida del procesador de pagos. Verifica la conexión con el servidor.');
-      }
 
       if (resultData.status === 'error' || resultData.success === false) {
         const errorMsg = resultData.message || resultData.reason || 'La transacción fue declinada por el banco emisor.';
-        onProgress?.(errorMsg, 'error');
+        params.onProgress?.(errorMsg, 'error');
         throw new Error(errorMsg);
       }
 
-      // Si fue aprobado exitosamente
-      onProgress?.('¡Pago Aprobado y Confirmado!', 'done');
-
+      params.onProgress?.('¡Pago Aprobado y Confirmado!', 'done');
       return {
         success: true,
         transactionId: resultData.transactionId || resultData.id || `cs-${Date.now()}`,

@@ -3951,7 +3951,7 @@ export default function Convencion() {
           orderCode={`CONV-${pendingConvencionRegistro.id}`}
           concept={`Inscripción 75 Convención D-3: ${pendingConvencionRegistro.nombre} (${pendingConvencionRegistro.club})`}
           customer={cyberSourceCustomer}
-          allowCuotas={true}
+          allowCuotas={false}
         />
       )}
     </div>

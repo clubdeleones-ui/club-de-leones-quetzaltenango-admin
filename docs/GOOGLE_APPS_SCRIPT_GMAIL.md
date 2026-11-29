@@ -1,4 +1,4 @@
-# Backend Serverless: Google Apps Script (Gmail + Pasarela CyberSource / BAC)
+# Backend Serverless: Google Apps Script (Gmail + Pasarela CyberSource / BAC 3DS 2.x)
 
 Este script está instalado y activo en [script.google.com](https://script.google.com/) con la cuenta oficial:
 `clubdeleonesquetzaltenango@gmail.com`
@@ -8,32 +8,60 @@ Este script está instalado y activo en [script.google.com](https://script.googl
 
 Cumple una doble función fundamental sin costos de infraestructura:
 1. **Envío de correos oficiales mediante Gmail**: Notificaciones, confirmaciones de pre-registro, comprobantes de pago con Entrada QR y recordatorios masivos.
-2. **Proxy Seguro para CyberSource / BAC Credomatic con 3D Secure 2.x**:
-   - Resuelve las restricciones de CORS del navegador.
-   - Realiza la firma criptográfica obligatoria HMAC-SHA256 del estándar de CyberSource en servidor.
-   - Protege el `Shared Secret Key` para que jamás quede expuesto en el frontend del cliente.
+2. **Proxy Seguro para CyberSource / BAC Credomatic con protocolo 3D Secure 2.x completo**:
+   - Separa credenciales de **Sandbox** (`apitest.cybersource.com`) y **Producción LIVE** (`api.cybersource.com`).
+   - Soporta los 5 pasos oficiales de la *Guía Payer Authentication*:
+     1. `cybersource_3ds_setup` (`/risk/v1/authentication-setups`)
+     2. Device Data Collection (DDC en navegador)
+     3. `cybersource_3ds_enroll_and_pay` (`/risk/v1/authentications` + cobro directo si es *frictionless*, o `PENDING_AUTHENTICATION` si el banco solicita reto OTP/SMS)
+     4. Callback `action=3ds_stepup_return` (notifica automáticamente al modal vía `postMessage`)
+     5. `cybersource_3ds_validate_and_pay` (`/risk/v1/authentication-results` + `/pts/v2/payments` con `capture: true` en Producción)
 
 ---
 
-## Código del Script (`Código.gs`)
+## Código Completo del Script (`Código.gs`)
 
-Copia y pega este código en el editor de Apps Script reemplazando el contenido actual:
+Copia y pega este código completo en [script.google.com](https://script.google.com/) reemplazando todo el contenido actual, coloca tus llaves LIVE en `LIVE_KEY_ID` y `LIVE_SHARED_SECRET`, guarda (`Ctrl+S`) y publica una **Nueva versión** en *Implementar → Administrar implementaciones*:
 
 ```javascript
 /**
  * Backend Webhook Oficial: Club de Leones Quetzaltenango
  * Servicios integrados:
  * 1. Envío de correos por GmailApp (Entradas QR y confirmaciones)
- * 2. Pasarela de Pagos CyberSource / BAC Credomatic con protocolo 3D Secure 2.x
+ * 2. Pasarela CyberSource / BAC Credomatic con 3D Secure 2.x completo (DDC + Step-Up Challenge OTP + Validate + Capture)
  */
 
-// Credenciales por defecto de CyberSource BAC Sandbox
-var DEFAULT_MERCHANT_ID = "test_bac_gt_clubdeleonesdeqtng";
-var DEFAULT_KEY_ID = "e8791aa5-4287-49f7-a74d-619f9be36ccb";
-var DEFAULT_SHARED_SECRET = "AJa07UXrBul2OIm5zm8q8xeS7Um2bd+4/PAYyLRTLFY=";
+// ========================================================
+// CREDENCIALES CYBERSOURCE BAC — SANDBOX (PRUEBAS)
+// ========================================================
+var TEST_MERCHANT_ID = "test_bac_gt_clubdeleonesdeqtng";
+var TEST_KEY_ID = "e8791aa5-4287-49f7-a74d-619f9be36ccb";
+var TEST_SHARED_SECRET = "AJa07UXrBul2OIm5zm8q8xeS7Um2bd+4/PAYyLRTLFY=";
+
+// ========================================================
+// CREDENCIALES CYBERSOURCE BAC — PRODUCCIÓN (LIVE)
+// 👉 PEGA AQUÍ TUS LLAVES DE PRODUCCIÓN DEL PORTAL EBC
+// ========================================================
+var LIVE_MERCHANT_ID = "bac_gt_clubdeleonesdeqtng";
+var LIVE_KEY_ID = "PEGA_AQUI_TU_KEY_ID_DE_PRODUCCION";
+var LIVE_SHARED_SECRET = "PEGA_AQUI_TU_SHARED_SECRET_DE_PRODUCCION";
 
 function doPost(e) {
   try {
+    // ========================================================
+    // CALLBACK DEL RETO 3D SECURE (STEP-UP IFRAME DEL BANCO)
+    // El banco hace POST application/x-www-form-urlencoded a ?action=3ds_stepup_return
+    // ========================================================
+    if (e && e.parameter && e.parameter.action === "3ds_stepup_return") {
+      var txId = (e.parameter.TransactionId || e.parameter.transactionId || "").toString().replace(/['"<>]/g, "");
+      var html = '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;text-align:center;padding:40px;color:#0f172a;">' +
+        '<p style="font-weight:bold;">Verificación completada. Procesando tu pago...</p>' +
+        '<script>' +
+        'try { window.parent.postMessage({ type: "CYBERSOURCE_3DS_STEPUP_COMPLETE", transactionId: "' + txId + '" }, "*"); } catch(err) {}' +
+        '</script></body></html>';
+      return HtmlService.createHtmlOutput(html).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
+
     var rawData = e.postData ? e.postData.contents : null;
     if (!rawData) {
       return responseJson({ status: "error", message: "No se recibieron datos en la solicitud" });
@@ -42,10 +70,20 @@ function doPost(e) {
     var data = JSON.parse(rawData);
 
     // ========================================================
-    // CASO 1: PROCESAMIENTO DE PAGO CYBERSOURCE / BAC (3DS)
+    // CASO 1: PASARELA CYBERSOURCE / BAC (3DS 2.x COMPLETO)
     // ========================================================
+    if (data.action === "cybersource_3ds_setup") {
+      return handleCyberSourceSetup(data);
+    }
+    if (data.action === "cybersource_3ds_enroll_and_pay") {
+      return handleCyberSourceEnrollAndPay(data);
+    }
+    if (data.action === "cybersource_3ds_validate_and_pay") {
+      return handleCyberSourceValidateAndPay(data);
+    }
     if (data.action === "cybersource_3ds_payment") {
-      return handleCyberSourcePayment(data);
+      // Retrocompatibilidad en una sola llamada
+      return handleCyberSourceLegacySingleCall(data);
     }
 
     // ========================================================
@@ -62,7 +100,7 @@ function doPost(e) {
 
     var options = {
       name: "Club de Leones Quetzaltenango",
-      replyTo: "convencionleones27@gmail.com"
+      replyTo: "clubdeleonesquetzaltenango@gmail.com"
     };
 
     if (htmlBody) {
@@ -82,23 +120,49 @@ function doPost(e) {
   }
 }
 
-/**
- * Orquestación del flujo 3D Secure con CyberSource / BAC
- */
-function handleCyberSourcePayment(data) {
-  var isTest = data.isTestMode !== false;
+function getCyberSourceEnv(data) {
+  var isTest = data.isTestMode === true;
   var host = isTest ? "apitest.cybersource.com" : "api.cybersource.com";
-  var merchantId = data.merchantId || DEFAULT_MERCHANT_ID;
-  var keyId = data.keyId || DEFAULT_KEY_ID;
-  var sharedSecret = data.sharedSecret || DEFAULT_SHARED_SECRET;
+  var merchantId = isTest ? TEST_MERCHANT_ID : LIVE_MERCHANT_ID;
+  var keyId = isTest ? TEST_KEY_ID : LIVE_KEY_ID;
+  var sharedSecret = isTest ? TEST_SHARED_SECRET : LIVE_SHARED_SECRET;
+
+  if (!isTest && (keyId.indexOf("PEGA_AQUI") !== -1 || sharedSecret.indexOf("PEGA_AQUI") !== -1)) {
+    return {
+      error: "Faltan las llaves de Producción (LIVE_KEY_ID / LIVE_SHARED_SECRET) en Google Apps Script."
+    };
+  }
+
+  return { isTest: isTest, host: host, merchantId: merchantId, keyId: keyId, sharedSecret: sharedSecret };
+}
+
+function extractCyberSourceError(body, fallback) {
+  if (!body) return fallback;
+  if (body.errorInformation && body.errorInformation.message) {
+    return body.errorInformation.message + (body.errorInformation.reason ? " (" + body.errorInformation.reason + ")" : "");
+  }
+  if (body.response && body.response.rmsg) {
+    return body.response.rmsg;
+  }
+  if (body.message) {
+    return body.message;
+  }
+  if (body.reason) {
+    return body.reason;
+  }
+  return fallback;
+}
+
+/**
+ * PASO 1: 3DS Authentication Setup (/risk/v1/authentication-setups)
+ */
+function handleCyberSourceSetup(data) {
+  var env = getCyberSourceEnv(data);
+  if (env.error) return responseJson({ success: false, status: "error", message: env.error });
 
   var card = data.card;
-  var customer = data.customer;
-  var amount = data.amount;
-  var currency = data.currency || "GTQ";
   var orderCode = data.orderCode || ("ORD-" + new Date().getTime());
 
-  // PASO 1: 3DS Authentication Setup
   var setupPayload = {
     clientReferenceInformation: { code: orderCode + "-SETUP" },
     paymentInformation: {
@@ -111,19 +175,41 @@ function handleCyberSourcePayment(data) {
     }
   };
 
-  var setupRes = callCyberSource(host, "/risk/v1/authentication-setups", setupPayload, merchantId, keyId, sharedSecret);
+  var setupRes = callCyberSource(env.host, "/risk/v1/authentication-setups", setupPayload, env.merchantId, env.keyId, env.sharedSecret);
   if (setupRes.status !== 201) {
+    var setupErr = extractCyberSourceError(setupRes.body, "Error en configuración 3DS");
     return responseJson({
+      success: false,
       status: "error",
-      message: "Fallo en verificación 3DS: " + (setupRes.body.message || "Error de tarjeta")
+      message: "Fallo en verificación 3DS (" + setupRes.status + "): " + setupErr
     });
   }
 
-  var referenceId = setupRes.body.consumerAuthenticationInformation
-    ? setupRes.body.consumerAuthenticationInformation.referenceId
-    : null;
+  var cai = (setupRes.body && setupRes.body.consumerAuthenticationInformation) ? setupRes.body.consumerAuthenticationInformation : {};
+  return responseJson({
+    success: true,
+    referenceId: cai.referenceId || "",
+    accessToken: cai.accessToken || "",
+    deviceDataCollectionUrl: cai.deviceDataCollectionUrl || ""
+  });
+}
 
-  // PASO 2: 3DS Check Enrollment
+/**
+ * PASO 3: 3DS Check Enrollment (/risk/v1/authentications)
+ * Si devuelve PENDING_AUTHENTICATION -> retorna stepUpUrl y accessToken para el iframe del banco.
+ * Si aprueba frictionless -> ejecuta el cobro (/pts/v2/payments) inmediatamente.
+ */
+function handleCyberSourceEnrollAndPay(data) {
+  var env = getCyberSourceEnv(data);
+  if (env.error) return responseJson({ success: false, status: "error", message: env.error });
+
+  var card = data.card;
+  var customer = data.customer;
+  var amount = data.amount;
+  var currency = data.currency || "GTQ";
+  var orderCode = data.orderCode || ("ORD-" + new Date().getTime());
+  var returnUrl = data.returnUrl || "https://clubdeleonesquetzaltenango.org";
+
   var authPayload = {
     clientReferenceInformation: { code: orderCode + "-3DS" },
     orderInformation: {
@@ -149,8 +235,8 @@ function handleCyberSourcePayment(data) {
       }
     },
     consumerAuthenticationInformation: {
-      referenceId: referenceId,
-      returnUrl: "https://clubdeleonesquetzaltenango.org"
+      referenceId: data.referenceId || "",
+      returnUrl: returnUrl
     },
     deviceInformation: data.device || {
       ipAddress: "186.151.60.10",
@@ -166,13 +252,91 @@ function handleCyberSourcePayment(data) {
     }
   };
 
-  var authRes = callCyberSource(host, "/risk/v1/authentications", authPayload, merchantId, keyId, sharedSecret);
-  var authBody = authRes.body;
+  var authRes = callCyberSource(env.host, "/risk/v1/authentications", authPayload, env.merchantId, env.keyId, env.sharedSecret);
+  var authBody = authRes.body || {};
+  var cai = authBody.consumerAuthenticationInformation ? authBody.consumerAuthenticationInformation : {};
 
-  // PASO 3: Payment Authorization & Capture con herencia completa de 3DS (ECI, CAVV, UCAF)
-  var cai = (authBody && authBody.consumerAuthenticationInformation) ? authBody.consumerAuthenticationInformation : {};
+  // Si el banco emisor requiere reto OTP / SMS al tarjetahabiente
+  if (authBody.status === "PENDING_AUTHENTICATION" && cai.stepUpUrl && cai.accessToken) {
+    return responseJson({
+      success: false,
+      status: "PENDING_AUTHENTICATION",
+      stepUpUrl: cai.stepUpUrl,
+      accessToken: cai.accessToken,
+      authenticationTransactionId: cai.authenticationTransactionId || "",
+      orderCode: orderCode
+    });
+  }
 
-  // Determinar commerceIndicator oficial según marca de tarjeta y respuesta de 3DS
+  if (authBody.status === "AUTHENTICATION_FAILED") {
+    return responseJson({
+      success: false,
+      status: "DECLINED",
+      message: "La autenticación 3D Secure fue rechazada por tu banco emisor."
+    });
+  }
+
+  // Frictionless o no inscrito: proceder a cobro /pts/v2/payments
+  return executeCyberSourcePayment(env, data, cai);
+}
+
+/**
+ * PASO 5: Validate 3DS (/risk/v1/authentication-results) + Cobro (/pts/v2/payments)
+ */
+function handleCyberSourceValidateAndPay(data) {
+  var env = getCyberSourceEnv(data);
+  if (env.error) return responseJson({ success: false, status: "error", message: env.error });
+
+  var card = data.card;
+  var orderCode = data.orderCode || ("ORD-" + new Date().getTime());
+
+  var validatePayload = {
+    clientReferenceInformation: { code: orderCode + "-VAL" },
+    orderInformation: {
+      amountDetails: {
+        currency: data.currency || "GTQ",
+        totalAmount: data.amount
+      }
+    },
+    paymentInformation: {
+      card: {
+        type: card.type || "001",
+        expirationMonth: card.expirationMonth,
+        expirationYear: card.expirationYear,
+        number: card.number
+      }
+    },
+    consumerAuthenticationInformation: {
+      authenticationTransactionId: data.authenticationTransactionId
+    }
+  };
+
+  var valRes = callCyberSource(env.host, "/risk/v1/authentication-results", validatePayload, env.merchantId, env.keyId, env.sharedSecret);
+  var valBody = valRes.body || {};
+
+  if (valRes.status !== 201 || valBody.status === "AUTHENTICATION_FAILED") {
+    var valErr = extractCyberSourceError(valBody, "La verificación 3D Secure no fue aprobada por tu banco.");
+    return responseJson({
+      success: false,
+      status: "DECLINED",
+      message: valErr
+    });
+  }
+
+  var cai = valBody.consumerAuthenticationInformation ? valBody.consumerAuthenticationInformation : {};
+  return executeCyberSourcePayment(env, data, cai);
+}
+
+/**
+ * Cobro final /pts/v2/payments con herencia completa de 3DS (ECI, CAVV, UCAF) y capture: !isTest
+ */
+function executeCyberSourcePayment(env, data, cai) {
+  var card = data.card;
+  var customer = data.customer;
+  var amount = data.amount;
+  var currency = data.currency || "GTQ";
+  var orderCode = data.orderCode || ("ORD-" + new Date().getTime());
+
   var cardType = String(card.type || "001");
   var cardNumber = String(card.number || "");
   var commerceIndicator = cai.ecommerceIndicator || cai.indicator;
@@ -180,47 +344,31 @@ function handleCyberSourcePayment(data) {
 
   if (cardType === "001" || /^4/.test(cardNumber)) {
     if (!commerceIndicator) commerceIndicator = "vbv";
-    fallbackEci = "05"; // Visa
+    fallbackEci = "05";
   } else if (cardType === "002" || /^(5[1-5]|2[2-7])/.test(cardNumber)) {
     if (!commerceIndicator) commerceIndicator = "spa";
-    fallbackEci = "02"; // Mastercard
+    fallbackEci = "02";
   } else if (cardType === "003" || /^3[47]/.test(cardNumber)) {
     if (!commerceIndicator) commerceIndicator = "aesk";
-    fallbackEci = "05"; // American Express
+    fallbackEci = "05";
   } else {
     if (!commerceIndicator) commerceIndicator = "internet";
   }
 
-  // Extraer valores criptográficos de autenticación requeridos por BAC y CyberSource
   var payConsumerAuth = {};
-  if (cai.authenticationTransactionId) {
-    payConsumerAuth.authenticationTransactionId = cai.authenticationTransactionId;
-  }
-  if (cai.cavv) {
-    payConsumerAuth.cavv = cai.cavv;
-  }
-  if (cai.ucafAuthenticationData) {
-    payConsumerAuth.ucafAuthenticationData = cai.ucafAuthenticationData;
-  }
-  if (cai.ucafCollectionIndicator) {
-    payConsumerAuth.ucafCollectionIndicator = cai.ucafCollectionIndicator;
-  }
-  // ECI (05 para Visa/AMEX, 02 para Mastercard)
+  if (cai.authenticationTransactionId) payConsumerAuth.authenticationTransactionId = cai.authenticationTransactionId;
+  if (cai.cavv) payConsumerAuth.cavv = cai.cavv;
+  if (cai.ucafAuthenticationData) payConsumerAuth.ucafAuthenticationData = cai.ucafAuthenticationData;
+  if (cai.ucafCollectionIndicator) payConsumerAuth.ucafCollectionIndicator = cai.ucafCollectionIndicator;
   payConsumerAuth.eciRaw = String(cai.eciRaw || cai.eci || fallbackEci);
-  if (cai.xid) {
-    payConsumerAuth.xid = cai.xid;
-  }
-  if (cai.directoryServerTransactionId) {
-    payConsumerAuth.directoryServerTransactionId = cai.directoryServerTransactionId;
-  }
-  if (cai.specificationVersion) {
-    payConsumerAuth.specificationVersion = cai.specificationVersion;
-  }
+  if (cai.xid) payConsumerAuth.xid = cai.xid;
+  if (cai.directoryServerTransactionId) payConsumerAuth.directoryServerTransactionId = cai.directoryServerTransactionId;
+  if (cai.specificationVersion) payConsumerAuth.specificationVersion = cai.specificationVersion;
 
   var payPayload = {
     clientReferenceInformation: { code: orderCode + "-PAY" },
     processingInformation: {
-      capture: false, // Authorization
+      capture: !env.isTest, // true en Producción (cobra y liquida), false en Sandbox
       commerceIndicator: commerceIndicator
     },
     paymentInformation: {
@@ -250,8 +398,8 @@ function handleCyberSourcePayment(data) {
     consumerAuthenticationInformation: payConsumerAuth
   };
 
-  var payRes = callCyberSource(host, "/pts/v2/payments", payPayload, merchantId, keyId, sharedSecret);
-  var payBody = payRes.body;
+  var payRes = callCyberSource(env.host, "/pts/v2/payments", payPayload, env.merchantId, env.keyId, env.sharedSecret);
+  var payBody = payRes.body || {};
 
   if (payRes.status === 201 && payBody.status === "AUTHORIZED") {
     return responseJson({
@@ -263,7 +411,7 @@ function handleCyberSourcePayment(data) {
       submitTimeUtc: payBody.submitTimeUtc || new Date().toISOString()
     });
   } else {
-    var errorMsg = payBody.message || payBody.reason || "La transacción no pudo ser autorizada.";
+    var errorMsg = extractCyberSourceError(payBody, "La transacción no pudo ser autorizada por el banco emisor.");
     return responseJson({
       success: false,
       status: payBody.status || "DECLINED",
@@ -271,6 +419,20 @@ function handleCyberSourcePayment(data) {
       transactionId: payBody.id || null
     });
   }
+}
+
+/**
+ * Retrocompatibilidad para clientes con llamada única (cybersource_3ds_payment)
+ */
+function handleCyberSourceLegacySingleCall(data) {
+  var env = getCyberSourceEnv(data);
+  if (env.error) return responseJson({ success: false, status: "error", message: env.error });
+
+  var setupOut = JSON.parse(handleCyberSourceSetup(data).getContent());
+  if (!setupOut.success) return responseJson(setupOut);
+
+  data.referenceId = setupOut.referenceId;
+  return handleCyberSourceEnrollAndPay(data);
 }
 
 /**
@@ -311,9 +473,17 @@ function callCyberSource(host, resource, payloadObj, merchantId, keyId, sharedSe
   };
 
   var res = UrlFetchApp.fetch("https://" + host + resource, options);
+  var text = res.getContentText();
+  var parsedBody = {};
+  try {
+    parsedBody = JSON.parse(text);
+  } catch (e) {
+    parsedBody = { message: text };
+  }
+
   return {
     status: res.getResponseCode(),
-    body: JSON.parse(res.getContentText())
+    body: parsedBody
   };
 }
 
@@ -323,17 +493,7 @@ function responseJson(obj) {
 }
 
 function doGet(e) {
-  return ContentService.createTextOutput("Servidor Proxy de CyberSource BAC y Gmail activo.")
+  return ContentService.createTextOutput("Servidor Proxy de CyberSource BAC 3DS 2.x y Gmail activo.")
     .setMimeType(ContentService.MimeType.TEXT);
 }
 ```
-
----
-
-## Pasos para Actualizar en Google Apps Script
-1. Abre [script.google.com](https://script.google.com/) con `convencionleones27@gmail.com`.
-2. Abre el proyecto existente del Club de Leones.
-3. Reemplaza el contenido de `Código.gs` con el código de arriba.
-4. Haz clic en **Implementar** > **Administrar implementaciones**.
-5. Haz clic en el ícono de lápiz (Editar) y en versión selecciona **Nueva versión**.
-6. Haz clic en **Implementar**.

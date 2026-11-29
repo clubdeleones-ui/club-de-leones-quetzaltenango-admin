@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   ShieldCheck, 
@@ -13,7 +13,12 @@ import {
   Calendar,
   DollarSign
 } from 'lucide-react';
-import { cybersourceService, CyberSourcePaymentResult } from '../services/cybersourceService';
+import {
+  cybersourceService,
+  CyberSourcePaymentResult,
+  ProcessPaymentParams,
+  ThreeDSChallengeData
+} from '../services/cybersourceService';
 
 interface CyberSourcePaymentModalProps {
   isOpen: boolean;
@@ -54,6 +59,11 @@ export const CyberSourcePaymentModal: React.FC<CyberSourcePaymentModalProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cuotasWarning, setCuotasWarning] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<CyberSourcePaymentResult | null>(null);
+  const [challengeData, setChallengeData] = useState<ThreeDSChallengeData | null>(null);
+  const [validatingChallenge, setValidatingChallenge] = useState(false);
+  const lastPaymentParamsRef = useRef<ProcessPaymentParams | null>(null);
+  const stepUpFormRef = useRef<HTMLFormElement | null>(null);
+  const challengeHandledRef = useRef<boolean>(false);
 
   // Detect card brand
   const detectedBrand = cybersourceService.detectCardBrand(cardNumber);
@@ -91,9 +101,125 @@ export const CyberSourcePaymentModal: React.FC<CyberSourcePaymentModalProps> = (
       setErrorMsg(null);
       setCuotasWarning(null);
       setSuccessResult(null);
+      setChallengeData(null);
+      setValidatingChallenge(false);
+      challengeHandledRef.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  // Helper: Ejecuta Device Data Collection (DDC) en iframe oculto según Guía Payer Authentication BAC
+  const runDeviceDataCollection = (ddcUrl: string, accessToken: string): Promise<void> => {
+    return new Promise((resolve) => {
+      if (!ddcUrl || !accessToken || typeof document === 'undefined') {
+        resolve();
+        return;
+      }
+
+      let finished = false;
+      const iframeName = `cybersource-ddc-iframe-${Date.now()}`;
+      const iframe = document.createElement('iframe');
+      iframe.name = iframeName;
+      iframe.style.display = 'none';
+      iframe.width = '1';
+      iframe.height = '1';
+
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = ddcUrl;
+      form.target = iframeName;
+      form.style.display = 'none';
+
+      const jwtInput = document.createElement('input');
+      jwtInput.type = 'hidden';
+      jwtInput.name = 'JWT';
+      jwtInput.value = accessToken;
+      form.appendChild(jwtInput);
+
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('message', onMessage);
+        clearTimeout(timeoutId);
+        setTimeout(() => {
+          iframe.remove();
+          form.remove();
+        }, 200);
+        resolve();
+      };
+
+      const onMessage = (event: MessageEvent) => {
+        try {
+          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (data && (data.MessageType === 'profile.completed' || data.Status === true)) {
+            cleanup();
+          }
+        } catch {
+          // Ignorar mensajes no JSON de otras extensiones
+        }
+      };
+
+      const timeoutId = setTimeout(cleanup, 3500);
+      window.addEventListener('message', onMessage);
+
+      document.body.appendChild(iframe);
+      document.body.appendChild(form);
+      form.submit();
+    });
+  };
+
+  // Completar Paso 5 (Validate & Pay) tras el reto OTP/SMS del banco
+  const handleCompleteChallenge = async () => {
+    if (!challengeData || !lastPaymentParamsRef.current || challengeHandledRef.current) return;
+    challengeHandledRef.current = true;
+    setValidatingChallenge(true);
+    setErrorMsg(null);
+    setProgressMsg('Validando código 3D Secure y completando cobro...');
+
+    try {
+      const finalResult = await cybersourceService.validateAndPay3DS(
+        lastPaymentParamsRef.current,
+        challengeData.authenticationTransactionId
+      );
+      setChallengeData(null);
+      setSuccessResult(finalResult);
+      setTimeout(() => {
+        onSuccess(finalResult);
+      }, 1600);
+    } catch (err: any) {
+      console.error('Error validando reto 3DS:', err);
+      setChallengeData(null);
+      setErrorMsg(err.message || 'No se pudo completar la verificación 3D Secure. Intenta de nuevo.');
+    } finally {
+      setValidatingChallenge(false);
+      setLoading(false);
+    }
+  };
+
+  // Auto-enviar el formulario POST al iframe del banco cuando llega un reto PENDING_AUTHENTICATION
+  useEffect(() => {
+    if (!challengeData) return;
+
+    challengeHandledRef.current = false;
+    const submitTimer = setTimeout(() => {
+      if (stepUpFormRef.current) {
+        stepUpFormRef.current.submit();
+      }
+    }, 150);
+
+    const onStepUpMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'CYBERSOURCE_3DS_STEPUP_COMPLETE') {
+        handleCompleteChallenge();
+      }
+    };
+
+    window.addEventListener('message', onStepUpMessage);
+    return () => {
+      clearTimeout(submitTimer);
+      window.removeEventListener('message', onStepUpMessage);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challengeData]);
 
   if (!isOpen) return null;
 
@@ -165,30 +291,49 @@ export const CyberSourcePaymentModal: React.FC<CyberSourcePaymentModalProps> = (
     }
 
     setLoading(true);
-    setProgressMsg('Iniciando procesamiento seguro con BAC Credomatic...');
+    setProgressMsg('Iniciando verificación segura 3D Secure 2.0 con BAC...');
+
+    const paymentParams: ProcessPaymentParams = {
+      amount,
+      currency,
+      orderCode,
+      concept,
+      customer: {
+        firstName: customer.firstName,
+        lastName: customer.lastName,
+        email: customer.email,
+        phoneNumber: customer.phoneNumber
+      },
+      card: {
+        number: cleanCard,
+        cardholderName: cardholderName.trim(),
+        expirationMonth: expiryParts[0],
+        expirationYear: `20${expiryParts[1]}`,
+        securityCode: cvv
+      },
+      cuotas,
+      onProgress: (msg) => setProgressMsg(msg)
+    };
+    lastPaymentParamsRef.current = paymentParams;
 
     try {
-      const result = await cybersourceService.processPayment({
-        amount,
-        currency,
-        orderCode,
-        concept,
-        customer: {
-          firstName: customer.firstName,
-          lastName: customer.lastName,
-          email: customer.email,
-          phoneNumber: customer.phoneNumber
-        },
-        card: {
-          number: cleanCard,
-          cardholderName: cardholderName.trim(),
-          expirationMonth: expiryParts[0],
-          expirationYear: `20${expiryParts[1]}`,
-          securityCode: cvv
-        },
-        cuotas,
-        onProgress: (msg) => setProgressMsg(msg)
-      });
+      // PASO 1: 3DS Authentication Setup
+      const setup = await cybersourceService.setup3DS(paymentParams);
+
+      // PASO 2: Device Data Collection (iframe oculto CardinalCommerce)
+      if (setup.deviceDataCollectionUrl && setup.accessToken) {
+        setProgressMsg('Verificando dispositivo con el banco emisor...');
+        await runDeviceDataCollection(setup.deviceDataCollectionUrl, setup.accessToken);
+      }
+
+      // PASO 3: Check Enrollment + Pago directo (si es frictionless) o Reto OTP/SMS
+      const result = await cybersourceService.enrollAndPay3DS(paymentParams, setup.referenceId);
+
+      if (result.status === 'PENDING_AUTHENTICATION' && result.challenge) {
+        setChallengeData(result.challenge);
+        setProgressMsg('Esperando confirmación de seguridad de tu banco...');
+        return;
+      }
 
       setSuccessResult(result);
       setTimeout(() => {
@@ -279,6 +424,67 @@ export const CyberSourcePaymentModal: React.FC<CyberSourcePaymentModalProps> = (
               <p className="text-xs text-emerald-600 font-bold animate-pulse">
                 Completando registro oficial...
               </p>
+            </div>
+          ) : challengeData ? (
+            /* Pantalla de Reto 3D Secure 2.0 (OTP / SMS del Banco Emisor) */
+            <div className="space-y-4 animate-in fade-in duration-200">
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 flex items-start space-x-2.5 text-left">
+                <ShieldCheck size={18} className="text-blue-800 shrink-0 mt-0.5" />
+                <div className="text-xs text-blue-950">
+                  <strong className="block font-black">Verificación de Seguridad 3D Secure</strong>
+                  <span>Tu banco solicita confirmar esta compra. Ingresa el código SMS o token en la ventana de abajo.</span>
+                </div>
+              </div>
+
+              <div className="relative bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden flex justify-center min-h-[410px]">
+                {validatingChallenge ? (
+                  <div className="flex flex-col items-center justify-center space-y-3 p-8 text-center">
+                    <Loader2 size={32} className="animate-spin text-blue-900" />
+                    <p className="text-xs font-bold text-slate-700">{progressMsg || 'Validando autenticación bancaria...'}</p>
+                  </div>
+                ) : (
+                  <>
+                    <form
+                      ref={stepUpFormRef}
+                      method="POST"
+                      action={challengeData.stepUpUrl}
+                      target="cybersource-stepup-iframe"
+                      className="hidden"
+                    >
+                      <input type="hidden" name="JWT" value={challengeData.accessToken} />
+                      <input type="hidden" name="MD" value={challengeData.orderCode} />
+                    </form>
+                    <iframe
+                      name="cybersource-stepup-iframe"
+                      title="Verificación 3D Secure del Banco"
+                      className="w-full h-[410px] border-0 bg-white"
+                    />
+                  </>
+                )}
+              </div>
+
+              {!validatingChallenge && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChallengeData(null);
+                      setLoading(false);
+                      setErrorMsg('Verificación 3D Secure cancelada. Puedes intentar nuevamente.');
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCompleteChallenge}
+                    className="px-4 py-2.5 bg-blue-900 hover:bg-blue-800 text-white text-xs font-black rounded-xl transition-all shadow-sm cursor-pointer"
+                  >
+                    Ya completé la verificación
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             /* Formulario de Tarjeta */
