@@ -20,10 +20,23 @@ Este archivo contiene el contexto específico del proyecto y las instrucciones p
 ### Firebase
 - **Proyecto:** `club-leones-quetzaltenango` (ver `.firebaserc`).
 - **Config de empaquetado:** `firebase.json` — hosting sobre `dist/`, redirects 301 a `https://clubdeleonesquetzaltenango.org/:path*`, headers de caché (`index.html` no-cache, `/assets/**` immutable 1 año), rewrite SPA `**` → `/index.html`.
-- **Rules:** `firestore.rules` y `storage.rules` (desplegar con `firebase deploy --only firestore:rules,storage` cuando cambien).
-- **Cuenta de Firebase CLI:** `clubdeleonesquetzaltenango@gmail.com` (ya autenticada en esta máquina). Verificar con `firebase login:list` solo ante errores de autenticación.
+- **Rules:** `firestore.rules` y `storage.rules` (desplegar con `firebase login:use clubdeleonesquetzaltenango@gmail.com && firebase deploy --only firestore:rules --project club-leones-quetzaltenango --non-interactive` cuando cambien). Incluye reglas explícitas para `donaciones` y `tesoreria_cuentas_movimientos`.
+- **Cuenta de Firebase CLI:** `clubdeleonesquetzaltenango@gmail.com` (asegurarse de usar esta cuenta con `firebase login:use` antes de desplegar, ya que la máquina tiene otras cuentas locales).
 - **Config del SDK:** `services/firebase.ts` con valores por defecto incrustados (projectId `club-leones-quetzaltenango`). Las variables `VITE_FIREBASE_*` del `.env` tienen prioridad si existen.
 - **Roles/Auth:** Firebase Auth soporta Google OAuth. Dominios autorizados de producción: `clubdeleonesquetzaltenango.org` y `www.clubdeleonesquetzaltenango.org`.
+
+### Pasarela de Pagos CyberSource / BAC Credomatic y Automatizaciones
+- **Estado:** **Producción (LIVE)** por defecto (`isTestMode: false` en `services/cybersourceService.ts`, `merchantIdLive: 'bac_gt_clubdeleonesdeqtng'`, `hostLive: 'api.cybersource.com'`).
+- **Protocolo:** **3D Secure 2.x completo** (`setup3DS` → DDC iframe oculto → `enrollAndPay3DS` → Step-Up Challenge OTP/SMS si `PENDING_AUTHENTICATION` → `validateAndPay3DS` → `/pts/v2/payments` con `capture: true` en LIVE).
+- **Proxy Serverless (Google Apps Script):** `https://script.google.com/macros/s/AKfycbxHavZC9GLdknX0shmNBOyElfg75WPeJfqnHePpP1i9I2raAsMruyWj37SXdJppMOk/exec` (cuenta `clubdeleonesquetzaltenango@gmail.com`, código completo documentado en `docs/GOOGLE_APPS_SCRIPT_GMAIL.md`).
+  - Las llaves secretas LIVE (`LIVE_KEY_ID`, `LIVE_SHARED_SECRET`) residen únicamente en `Código.gs` de Google Apps Script (nunca en el repositorio).
+  - Cuando `api.cybersource.com` responde `201 AUTHORIZED`, `Código.gs` dispara automáticamente: comprobante HTML al cliente (`donacion` / `convencion` / `cuota`), copia interna a `clubdeleonesquetzaltenango@gmail.com` y alerta en Telegram, retornando `emailSentByServer: true` y `telegramSentByServer: true` para evitar duplicados desde el frontend.
+- **Cuotas BAC:** Deshabilitadas temporalmente (`allowCuotas={false}` en `Convencion.tsx`, `Donar.tsx`, `PublicPagoCuota.tsx`) hasta recibir de BAC los Merchant IDs por plazo y lista mensual oficial de BINs.
+- **Cuentas Bancarias Oficiales (Tesorería / Presupuestos):**
+  - Banrural Monetaria `3827008588` — Cuenta Administrativa.
+  - Banrural Monetaria `3827008592` — Cuenta Cueva / Obras Sociales (recibe `/donar`).
+  - BAC Credomatic Monetaria `908326358` — Cuenta Convención (recibe `/convencion`).
+- **Convención Nacional (`/convencion`):** Descuento automático exclusivo de **Q100.00** para socios del Club `Quetzaltenango` (no acumulable, prevalece el mayor), acceso directo de pago sin repetir formulario (`?pagar=FOLIO` y botón *"¿Ya te pre-inscribiste y solo quieres pagar?"*).
 
 ### Variables de Entorno
 - `config/env.ts` lee (con fallbacks): `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_GEMINI_API_KEY`, `VITE_GOOGLE_CLIENT_ID`, `VITE_RECURRENTE_TEST_KEY`, `VITE_RECURRENTE_LIVE_KEY`, `VITE_RECURRENTE_TEST_MODE`.
