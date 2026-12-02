@@ -732,18 +732,22 @@ export default function Convencion() {
         console.warn("No se pudo acreditar pago en cuenta BAC 908326358:", err);
       });
 
-      // Enviar correo de pago confirmado oficial con Entrada QR
-      gmailService.sendRegistrationEmail(updatedReg, 'pago_confirmado', undefined, config?.googleScriptUrl).catch(err => {
-        console.warn("No se pudo enviar correo de confirmación de pago por Gmail:", err);
-      });
+      // Enviar correo de pago confirmado oficial con Entrada QR (solo si el servidor Apps Script no lo envió ya)
+      if (!result.emailSentByServer) {
+        gmailService.sendRegistrationEmail(updatedReg, 'pago_confirmado', undefined, config?.googleScriptUrl).catch(err => {
+          console.warn("No se pudo enviar correo de confirmación de pago por Gmail:", err);
+        });
+      }
 
-      // Notificar al comité organizador por Telegram que el pago fue recibido
-      telegramService.notifyPagoConfirmadoConvencion(
-        updatedReg,
-        'Pasarela BAC Credomatic',
-        config?.telegramBotToken,
-        config?.telegramChatId
-      ).catch(() => {});
+      // Notificar al comité organizador por Telegram que el pago fue recibido (solo si el servidor no lo envió ya)
+      if (!result.telegramSentByServer) {
+        telegramService.notifyPagoConfirmadoConvencion(
+          updatedReg,
+          'Pasarela BAC Credomatic',
+          config?.telegramBotToken,
+          config?.telegramChatId
+        ).catch(() => {});
+      }
 
       setDirectPayRegistro(null);
 

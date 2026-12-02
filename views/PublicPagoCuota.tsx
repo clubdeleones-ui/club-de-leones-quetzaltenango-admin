@@ -1231,7 +1231,7 @@ export const PublicPagoCuota: React.FC = () => {
               email: selectedSocio.correo || 'socio@clubdeleonesquetzaltenango.org',
               phoneNumber: selectedSocio.telefono || ''
             }}
-            allowCuotas={formState.monto >= 300}
+            allowCuotas={false}
           />
         )}
       </div>

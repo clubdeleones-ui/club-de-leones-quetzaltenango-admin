@@ -27,6 +27,45 @@ service cloud.firestore {
       return false;
     }
 
+    function isValidBoundedString(data, field, optional, minLen, maxLen) {
+      return !(field in data)
+        ? optional
+        : (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidMovimientoTesoreria(data) {
+      return isValidBoundedString(data, 'cuentaId', false, 1, 100)
+          && isValidBoundedString(data, 'numeroCuenta', false, 1, 50)
+          && isValidBoundedString(data, 'fecha', false, 1, 30)
+          && isValidBoundedString(data, 'descripcion', false, 1, 500)
+          && isValidNumber(data, 'debito', false) && data.debito >= 0
+          && isValidNumber(data, 'credito', false) && data.credito >= 0
+          && isValidBoundedString(data, 'fechaTexto', true, 0, 50)
+          && isValidBoundedString(data, 'categoriaContable', true, 0, 200)
+          && isValidBoundedString(data, 'notaAuditor', true, 0, 1000)
+          && isValidBoundedString(data, 'donacionId', true, 0, 128)
+          && isValidBoundedString(data, 'convencionRegistroId', true, 0, 128)
+          && isValidNumber(data, 'orden', true)
+          && isValidNumber(data, 'saldoContable', true)
+          && isValidBool(data, 'destacado', true);
+    }
+
+    function isValidDonacion(data) {
+      return isValidBoundedString(data, 'donante', false, 1, 200)
+          && isValidNumber(data, 'monto', false) && data.monto >= 0
+          && isValidBoundedString(data, 'fecha', false, 1, 30)
+          && isValidBoundedString(data, 'proyecto', false, 1, 300)
+          && isValidBoundedString(data, 'id', true, 0, 128)
+          && isValidBoundedString(data, 'tipo', true, 0, 50)
+          && isValidBoundedString(data, 'origen', true, 0, 50)
+          && isValidBoundedString(data, 'cuentaDestinoId', true, 0, 100)
+          && isValidBoundedString(data, 'numeroCuentaDestino', true, 0, 50)
+          && isValidBoundedString(data, 'movimientoBancarioId', true, 0, 128)
+          && isValidBoundedString(data, 'correoDonante', true, 0, 200)
+          && isValidBoundedString(data, 'referenciaPago', true, 0, 200)
+          && isValidBoundedString(data, 'codigoAprobacion', true, 0, 100);
+    }
+
     // --- RULES FOR CLUB DE LEONES COLLECTIONS ---
 
     match /propuestas/{document} {
@@ -165,17 +204,14 @@ service cloud.firestore {
 
     match /tesoreria_cuentas_movimientos/{document} {
       allow read: if true;
-      allow write: if isValidString(request.resource.data, 'numeroCuenta', false)
-                   && isValidString(request.resource.data, 'descripcion', false)
-                   && isValidNumber(request.resource.data, 'debito', false)
-                   && isValidNumber(request.resource.data, 'credito', false);
+      allow create, update: if isValidMovimientoTesoreria(request.resource.data);
+      allow delete: if true;
     }
 
     match /donaciones/{document} {
       allow read: if true;
-      allow write: if isValidString(request.resource.data, 'donante', false)
-                   && isValidNumber(request.resource.data, 'monto', false)
-                   && isValidString(request.resource.data, 'proyecto', false);
+      allow create, update: if isValidDonacion(request.resource.data);
+      allow delete: if true;
     }
 
     match /config_roles/{document} {
@@ -254,7 +290,8 @@ service cloud.firestore {
           'propuestas', 'socios', 'actas', 'actividades', 'solicitudes', 
           'solicitudes_voluntarios', 'galeria', 'linea_tiempo', 'comisiones', 
           'minutas', 'agenda', 'agendas', 'tareas_comisiones', 'asistencias', 
-          'presupuestos_rubros', 'presupuestos_fondos', 'presupuestos_asignaciones', 
+          'presupuestos_rubros', 'presupuestos_fondos', 'presupuestos_asignaciones',
+          'tesoreria_cuentas_movimientos', 'donaciones',
           'config_roles', 'config_puestos', 'parqueo', 'convencion_config', 'convencion_registros', 'registro_participaciones', 'requerimientos_actividades',
           'nevera_inventario', 'nevera_consumos', 'nevera_cuentas',
           'inventario', 'categorias_inventario', 'config'

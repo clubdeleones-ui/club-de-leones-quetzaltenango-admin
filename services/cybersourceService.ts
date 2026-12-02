@@ -62,6 +62,8 @@ export interface CyberSourcePaymentResult {
   submitTimeUtc: string;
   message?: string;
   challenge?: ThreeDSChallengeData;
+  emailSentByServer?: boolean;
+  telegramSentByServer?: boolean;
   rawResponse?: any;
 }
 
@@ -201,6 +203,15 @@ class CyberSourceService {
     const firstName = nameParts[0] || 'Socio';
     const lastName = nameParts.slice(1).join(' ') || (customer.lastName || 'León');
 
+    const orderUpper = (orderCode || '').toUpperCase();
+    const paymentType = orderUpper.startsWith('CONV-')
+      ? 'convencion'
+      : orderUpper.startsWith('DON-')
+        ? 'donacion'
+        : orderUpper.startsWith('CUOTA-')
+          ? 'cuota'
+          : 'general';
+
     return {
       brand,
       last4,
@@ -211,6 +222,7 @@ class CyberSourceService {
         isTestMode: this.config.isTestMode,
         merchantId: this.getMerchantId(),
         orderCode,
+        paymentType,
         concept: params.concept,
         cuotas,
         amount: amount.toFixed(2),
@@ -343,6 +355,8 @@ class CyberSourceService {
       currency,
       orderCode,
       submitTimeUtc: resultData.submitTimeUtc || new Date().toISOString(),
+      emailSentByServer: !!resultData.emailSentByServer,
+      telegramSentByServer: !!resultData.telegramSentByServer,
       rawResponse: resultData
     };
   }
@@ -382,6 +396,8 @@ class CyberSourceService {
       currency,
       orderCode,
       submitTimeUtc: resultData.submitTimeUtc || new Date().toISOString(),
+      emailSentByServer: !!resultData.emailSentByServer,
+      telegramSentByServer: !!resultData.telegramSentByServer,
       rawResponse: resultData
     };
   }

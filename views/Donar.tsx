@@ -133,6 +133,10 @@ const Donar: React.FC = () => {
             </div>
           </div>
 
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-[11px] font-bold text-blue-900 text-left">
+            ✉️ Hemos enviado tu recibo oficial de donación y verificación bancaria a <strong>{correoDonante}</strong> (revisa también tu carpeta de Spam o Promociones).
+          </div>
+
           <button
             type="button"
             onClick={() => {

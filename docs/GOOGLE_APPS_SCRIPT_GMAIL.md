@@ -46,6 +46,13 @@ var LIVE_MERCHANT_ID = "bac_gt_clubdeleonesdeqtng";
 var LIVE_KEY_ID = "PEGA_AQUI_TU_KEY_ID_DE_PRODUCCION";
 var LIVE_SHARED_SECRET = "PEGA_AQUI_TU_SHARED_SECRET_DE_PRODUCCION";
 
+// ========================================================
+// NOTIFICACIONES AUTOMÁTICAS POST-PAGO (CORREO + TELEGRAM)
+// ========================================================
+var CLUB_NOTIFY_EMAIL = "clubdeleonesquetzaltenango@gmail.com";
+var TELEGRAM_CHAT_ID = "1507920109";
+var TELEGRAM_BOT_TOKEN_B64 = "ODY0OTUyNTM3OTpBQUVZMXl3SnQycldTQThqUWYxYWtYYkQ0bmRDY3FmVklpRQ==";
+
 function doPost(e) {
   try {
     // ========================================================
@@ -402,13 +409,22 @@ function executeCyberSourcePayment(env, data, cai) {
   var payBody = payRes.body || {};
 
   if (payRes.status === 201 && payBody.status === "AUTHORIZED") {
+    var txId = payBody.id;
+    var approvalCode = payBody.processorInformation ? payBody.processorInformation.approvalCode : "APROBADA";
+    var submitTimeUtc = payBody.submitTimeUtc || new Date().toISOString();
+
+    // Disparar notificaciones automáticas desde servidor (correo oficial al pagador + alerta al Club + Telegram)
+    var notifStatus = sendAutomatedPaymentNotifications(env, data, txId, approvalCode, submitTimeUtc);
+
     return responseJson({
       success: true,
       status: "AUTHORIZED",
-      transactionId: payBody.id,
-      approvalCode: payBody.processorInformation ? payBody.processorInformation.approvalCode : "APROBADA",
+      transactionId: txId,
+      approvalCode: approvalCode,
       orderCode: orderCode,
-      submitTimeUtc: payBody.submitTimeUtc || new Date().toISOString()
+      submitTimeUtc: submitTimeUtc,
+      emailSentByServer: notifStatus.emailSent,
+      telegramSentByServer: notifStatus.telegramSent
     });
   } else {
     var errorMsg = extractCyberSourceError(payBody, "La transacción no pudo ser autorizada por el banco emisor.");
@@ -419,6 +435,158 @@ function executeCyberSourcePayment(env, data, cai) {
       transactionId: payBody.id || null
     });
   }
+}
+
+/**
+ * Dispara automáticamente correo de comprobante al pagador + copia interna al Club + alerta en Telegram
+ * justo en el instante en que CyberSource aprueba el cobro (status === "AUTHORIZED").
+ */
+function sendAutomatedPaymentNotifications(env, data, transactionId, approvalCode, submitTimeUtc) {
+  var emailSent = false;
+  var telegramSent = false;
+  var customer = data.customer || {};
+  var customerEmail = (customer.email || "").toString().trim();
+  var customerName = ((customer.firstName || "") + " " + (customer.lastName || "")).trim() || "Amigo León";
+  var amountNum = parseFloat(data.amount || "0") || 0;
+  var amountStr = "Q" + amountNum.toFixed(2);
+  var orderCode = data.orderCode || "";
+  var concept = data.concept || "Pago en Línea Club de Leones Quetzaltenango";
+  var upperCode = orderCode.toUpperCase();
+  var paymentType = data.paymentType || (
+    upperCode.indexOf("CONV-") === 0 ? "convencion" :
+    upperCode.indexOf("DON-") === 0 ? "donacion" :
+    upperCode.indexOf("CUOTA-") === 0 ? "cuota" : "general"
+  );
+  var modeLabel = env.isTest ? " [SANDBOX PRUEBA]" : "";
+  var fechaLocal = Utilities.formatDate(new Date(), "America/Guatemala", "dd/MM/yyyy HH:mm");
+
+  // 1. Correo oficial al pagador
+  if (customerEmail && customerEmail.indexOf("@") !== -1) {
+    try {
+      var titulo = "Comprobante Oficial de Pago";
+      var badge = "✅ Pago Aprobado";
+      var intro = "Hemos recibido y verificado correctamente tu pago en línea mediante BAC Credomatic / CyberSource.";
+      var ctaHtml = "";
+      var asuntoCliente = "✅ Pago Confirmado (" + amountStr + ") - Club de Leones Quetzaltenango" + modeLabel;
+
+      if (paymentType === "convencion") {
+        var folioConv = orderCode.replace(/^CONV-/i, "");
+        titulo = "LXXV CONVENCIÓN NACIONAL";
+        badge = "✅ Pago Confirmado & Entrada QR Activa";
+        intro = "Confirmamos con alegría la recepción de tu pago para la LXXV Convención Nacional en Quetzaltenango. Tu acreditación está asegurada.";
+        asuntoCliente = "🎟️ ¡Pago Confirmado y Entrada QR Oficial! - LXXV Convención (Folio: " + folioConv + ")" + modeLabel;
+        ctaHtml = '<div style="text-align:center;margin:20px 0;"><a href="https://clubdeleonesquetzaltenango.org/#/convencion" style="background:#1e3a8a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:800;font-size:13px;display:inline-block;">Ver Mi Entrada QR Oficial</a></div>';
+      } else if (paymentType === "donacion") {
+        titulo = "RECIBO OFICIAL DE DONACIÓN";
+        badge = "💛 ¡Gracias por tu Solidaridad!";
+        intro = "Muchas gracias por tu aporte a las obras sociales del Club de Leones Quetzaltenango. Tu donación fue procesada y verificada exitosamente.";
+        asuntoCliente = "💛 Recibo Oficial de Donación (" + amountStr + ") - Club de Leones Quetzaltenango" + modeLabel;
+      } else if (paymentType === "cuota") {
+        titulo = "COMPROBANTE DE CUOTA LEONÍSTICA";
+        badge = "✅ Cuota Acreditada";
+        intro = "Confirmamos el pago de tu aportación de cuota en línea. A continuación tienes el respaldo bancario oficial.";
+        asuntoCliente = "✅ Comprobante de Cuota Pagada (" + amountStr + ") - Club de Leones Quetzaltenango" + modeLabel;
+      }
+
+      var htmlCliente =
+        '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">' +
+          '<div style="background:linear-gradient(135deg,#1e3a8a,#0f172a);padding:28px 24px;text-align:center;color:#ffffff;">' +
+            '<h1 style="color:#fbbf24;margin:0;font-size:20px;font-weight:900;">' + titulo + '</h1>' +
+            '<p style="color:#93c5fd;margin:4px 0 0 0;font-size:12px;">Club de Leones Quetzaltenango</p>' +
+            '<div style="margin-top:12px;display:inline-block;background:#10b981;color:#ffffff;padding:4px 14px;border-radius:9999px;font-size:11px;font-weight:800;">' + badge + '</div>' +
+          '</div>' +
+          '<div style="padding:24px;color:#1e293b;">' +
+            '<p style="font-size:15px;font-weight:700;margin-top:0;">¡Hola, ' + customerName + '!</p>' +
+            '<p style="font-size:13px;line-height:1.6;color:#475569;">' + intro + '</p>' +
+            '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">' +
+              '<table style="width:100%;font-size:13px;border-collapse:collapse;">' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Concepto:</td><td style="padding:4px 0;font-weight:700;color:#0f172a;">' + concept + '</td></tr>' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Monto Cobrado:</td><td style="padding:4px 0;font-weight:800;color:#15803d;">' + amountStr + ' GTQ</td></tr>' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Referencia BAC / EBC:</td><td style="padding:4px 0;font-family:monospace;font-weight:700;">' + transactionId + '</td></tr>' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Código de Aprobación:</td><td style="padding:4px 0;font-family:monospace;font-weight:700;color:#059669;">' + approvalCode + '</td></tr>' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Orden / Folio:</td><td style="padding:4px 0;font-family:monospace;">' + orderCode + '</td></tr>' +
+                '<tr><td style="padding:4px 0;color:#64748b;font-weight:600;">Fecha:</td><td style="padding:4px 0;">' + fechaLocal + '</td></tr>' +
+              '</table>' +
+            '</div>' +
+            ctaHtml +
+            '<p style="font-size:11px;color:#94a3b8;text-align:center;border-top:1px solid #f1f5f9;padding-top:14px;">Club de Leones Quetzaltenango • ' + CLUB_NOTIFY_EMAIL + '</p>' +
+          '</div>' +
+        '</div>';
+
+      var textoCliente = "¡Hola, " + customerName + "!\n\n" + intro +
+        "\n\n• Concepto: " + concept +
+        "\n• Monto: " + amountStr + " GTQ" +
+        "\n• Referencia BAC: " + transactionId +
+        "\n• Código de Aprobación: " + approvalCode +
+        "\n• Orden: " + orderCode +
+        "\n• Fecha: " + fechaLocal +
+        "\n\nClub de Leones Quetzaltenango";
+
+      GmailApp.sendEmail(customerEmail, asuntoCliente, textoCliente, {
+        name: "Club de Leones Quetzaltenango",
+        replyTo: CLUB_NOTIFY_EMAIL,
+        htmlBody: htmlCliente
+      });
+      emailSent = true;
+    } catch (eMail) {
+      Logger.log("Error enviando comprobante al cliente: " + eMail.toString());
+    }
+  }
+
+  // 2. Correo de alerta interna al Club / Tesorero
+  try {
+    var tipoEtiqueta = paymentType === "convencion" ? "Convención" : paymentType === "donacion" ? "Donación" : paymentType === "cuota" ? "Cuota Socio" : "Pago Web";
+    var asuntoClub = "💳 Nuevo Cobro BAC (" + tipoEtiqueta + " - " + amountStr + ") — " + customerName + modeLabel;
+    var cuerpoClub = "Se registró un pago APROBADO en la pasarela BAC / CyberSource:\n\n" +
+      "• Tipo: " + tipoEtiqueta + "\n" +
+      "• Pagador: " + customerName + " (" + customerEmail + ")\n" +
+      "• Concepto: " + concept + "\n" +
+      "• Monto: " + amountStr + " GTQ\n" +
+      "• Referencia EBC: " + transactionId + "\n" +
+      "• Código Aprobación: " + approvalCode + "\n" +
+      "• Orden: " + orderCode + "\n" +
+      "• Fecha: " + fechaLocal + "\n" +
+      "• Correo al pagador: " + (emailSent ? "Enviado automáticamente" : "No enviado");
+
+    GmailApp.sendEmail(CLUB_NOTIFY_EMAIL, asuntoClub, cuerpoClub, {
+      name: "Pasarela BAC - Club de Leones"
+    });
+  } catch (eClub) {
+    Logger.log("Error enviando alerta al club: " + eClub.toString());
+  }
+
+  // 3. Alerta instantánea por Telegram al chat del Club
+  try {
+    var botToken = Utilities.newBlob(Utilities.base64Decode(TELEGRAM_BOT_TOKEN_B64)).getDataAsString();
+    var tipoEmoji = paymentType === "donacion" ? "💛 DONACIÓN" : paymentType === "convencion" ? "🎟️ CONVENCIÓN" : paymentType === "cuota" ? "🦁 CUOTA SOCIO" : "💳 PAGO WEB";
+    var tgText =
+      "✅ <b>PAGO APROBADO EN LÍNEA (" + tipoEmoji + ")</b>" + modeLabel + "\n\n" +
+      "<b>Pagador:</b> " + customerName + "\n" +
+      "<b>Correo:</b> " + (customerEmail || "N/A") + "\n" +
+      "<b>Concepto:</b> " + concept + "\n" +
+      "<b>Monto:</b> <b>" + amountStr + " GTQ</b>\n" +
+      "<b>Ref. BAC:</b> <code>" + transactionId + "</code>\n" +
+      "<b>Aprobación:</b> <code>" + approvalCode + "</code>\n" +
+      "<b>Comprobante:</b> " + (emailSent ? "✉️ Enviado al cliente" : "⚠️ Sin correo válido") + "\n" +
+      "<b>Fecha:</b> " + fechaLocal;
+
+    UrlFetchApp.fetch("https://api.telegram.org/bot" + botToken + "/sendMessage", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify({
+        chat_id: TELEGRAM_CHAT_ID,
+        text: tgText,
+        parse_mode: "HTML",
+        disable_web_page_preview: true
+      }),
+      muteHttpExceptions: true
+    });
+    telegramSent = true;
+  } catch (eTg) {
+    Logger.log("Error enviando alerta Telegram: " + eTg.toString());
+  }
+
+  return { emailSent: emailSent, telegramSent: telegramSent };
 }
 
 /**
