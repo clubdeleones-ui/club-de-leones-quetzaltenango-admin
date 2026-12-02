@@ -22,9 +22,9 @@ service cloud.firestore {
 
     // Valida que al menos uno de dos campos sea string (doble compatibilidad de esquema)
     function eitherString(data, fieldA, fieldB) {
-      if (fieldA in data) return data[fieldA] is string;
-      if (fieldB in data) return data[fieldB] is string;
-      return false;
+      return (fieldA in data)
+        ? (data[fieldA] is string)
+        : ((fieldB in data) ? (data[fieldB] is string) : false);
     }
 
     function isValidBoundedString(data, field, optional, minLen, maxLen) {
