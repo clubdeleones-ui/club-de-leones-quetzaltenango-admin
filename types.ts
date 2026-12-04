@@ -125,6 +125,8 @@ export interface RegistroParticipacion {
   llevaInvitados: boolean;
   cantidadInvitados: number;
   fechaRegistro: string;
+  asistio?: boolean;
+  horaCheckIn?: string;
 }
 
 

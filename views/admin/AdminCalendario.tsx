@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { 
-  Plus, Calendar, Search, Filter, Edit, Trash2, Gift, Building, X, Loader2, Users, Check, Upload, ChevronLeft, ChevronRight, Phone, Printer, Sparkles, FileSpreadsheet, Globe, MapPin, HeartHandshake, UserCheck
+  Plus, Calendar, Search, Filter, Edit, Trash2, Gift, Building, X, Loader2, Users, Check, Upload, ChevronLeft, ChevronRight, Phone, Printer, Sparkles, FileSpreadsheet, Globe, MapPin, HeartHandshake, UserCheck, AlertTriangle, RefreshCw, Download, Copy, MessageCircle, LayoutGrid, List, CheckCircle2, Clock
 } from 'lucide-react';
 import { Actividad, SolicitudVoluntario, RegistroParticipacion } from '../../types';
 import { firebaseService } from '../../services/firebaseService';
@@ -144,12 +144,27 @@ export const AdminCalendario: React.FC = () => {
 
   const [participacionSearch, setParticipacionSearch] = useState('');
   const [participacionFilterActividad, setParticipacionFilterActividad] = useState('Todas');
+  const [participacionFilterTipo, setParticipacionFilterTipo] = useState<'todos' | 'socio' | 'leo' | 'externo' | 'presentes' | 'ausentes' | 'duplicados'>('todos');
   const [participacionSort, setParticipacionSort] = useState<'fechaDesc' | 'fechaAsc' | 'nombreAsc' | 'nombreDesc'>('fechaDesc');
+  const [participacionViewMode, setParticipacionViewMode] = useState<'tarjetas' | 'tabla'>('tarjetas');
   const [participacionesPage, setParticipacionesPage] = useState(1);
+  const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
+  const [showManualAsistenteModal, setShowManualAsistenteModal] = useState(false);
+  const [isSavingManualAsistente, setIsSavingManualAsistente] = useState(false);
+  const [manualAsistenteForm, setManualAsistenteForm] = useState({
+    actividadId: '',
+    nombre: '',
+    telefonoDigitos: '',
+    esSocio: true,
+    esSocioLeo: false,
+    llevaInvitados: false,
+    cantidadInvitados: 1,
+    asistio: false
+  });
 
   React.useEffect(() => {
     setParticipacionesPage(1);
-  }, [participacionSearch, participacionFilterActividad, participacionSort]);
+  }, [participacionSearch, participacionFilterActividad, participacionFilterTipo, participacionSort]);
 
   // Pagination
   const [actividadesPage, setActividadesPage] = useState(1);
@@ -230,6 +245,80 @@ export const AdminCalendario: React.FC = () => {
     return result;
   }, [voluntarios, voluntarioSearch, voluntarioFilterActividad, voluntarioFilterEstado]);
 
+  // Escáner Anti-Redundancia: detecta fichas duplicadas dentro de la misma actividad (por teléfono 8 dígitos o nombre normalizado)
+  const duplicateInfo = useMemo(() => {
+    const scopeList = participacionFilterActividad === 'Todas'
+      ? participaciones
+      : participaciones.filter(p => p.actividadId === participacionFilterActividad);
+
+    const normalizeName = (s: string) =>
+      (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    const normalizePhone = (s: string) => (s || '').replace(/\D/g, '').slice(-8);
+
+    const parent = new Map<string, string>();
+    const find = (id: string): string => {
+      const p = parent.get(id);
+      if (!p || p === id) return id;
+      const root = find(p);
+      parent.set(id, root);
+      return root;
+    };
+    const union = (a: string, b: string) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent.set(ra, rb);
+    };
+
+    const byPhone = new Map<string, string>();
+    const byName = new Map<string, string>();
+
+    for (const p of scopeList) {
+      parent.set(p.id, p.id);
+      const phone = normalizePhone(p.telefono);
+      if (phone.length === 8) {
+        const key = `${p.actividadId}::tel::${phone}`;
+        if (byPhone.has(key)) {
+          union(p.id, byPhone.get(key)!);
+        } else {
+          byPhone.set(key, p.id);
+        }
+      }
+      const name = normalizeName(p.nombre);
+      if (name.length >= 5) {
+        const key = `${p.actividadId}::name::${name}`;
+        if (byName.has(key)) {
+          union(p.id, byName.get(key)!);
+        } else {
+          byName.set(key, p.id);
+        }
+      }
+    }
+
+    const groupsMap = new Map<string, RegistroParticipacion[]>();
+    for (const p of scopeList) {
+      const root = find(p.id);
+      const arr = groupsMap.get(root) || [];
+      arr.push(p);
+      groupsMap.set(root, arr);
+    }
+
+    const duplicateGroups: RegistroParticipacion[][] = [];
+    const duplicateIds = new Set<string>();
+    let redundantCount = 0;
+
+    groupsMap.forEach((group) => {
+      if (group.length > 1) {
+        // Ordenar más reciente primero
+        group.sort((a, b) => safeGetTime(b.fechaRegistro) - safeGetTime(a.fechaRegistro));
+        duplicateGroups.push(group);
+        redundantCount += group.length - 1;
+        group.forEach(item => duplicateIds.add(item.id));
+      }
+    });
+
+    return { duplicateGroups, duplicateIds, redundantCount };
+  }, [participaciones, participacionFilterActividad]);
+
   const filteredParticipaciones = useMemo(() => {
     let result = [...participaciones];
     if (participacionSearch.trim()) {
@@ -242,6 +331,20 @@ export const AdminCalendario: React.FC = () => {
     }
     if (participacionFilterActividad !== 'Todas') {
       result = result.filter(p => p.actividadId === participacionFilterActividad);
+    }
+
+    if (participacionFilterTipo === 'socio') {
+      result = result.filter(p => p.esSocio);
+    } else if (participacionFilterTipo === 'leo') {
+      result = result.filter(p => p.esSocioLeo);
+    } else if (participacionFilterTipo === 'externo') {
+      result = result.filter(p => !p.esSocio && !p.esSocioLeo);
+    } else if (participacionFilterTipo === 'presentes') {
+      result = result.filter(p => !!p.asistio);
+    } else if (participacionFilterTipo === 'ausentes') {
+      result = result.filter(p => !p.asistio);
+    } else if (participacionFilterTipo === 'duplicados') {
+      result = result.filter(p => duplicateInfo.duplicateIds.has(p.id));
     }
 
     // Sort participaciones
@@ -258,16 +361,18 @@ export const AdminCalendario: React.FC = () => {
     });
 
     return result;
-  }, [participaciones, participacionSearch, participacionFilterActividad, participacionSort]);
+  }, [participaciones, participacionSearch, participacionFilterActividad, participacionFilterTipo, participacionSort, duplicateInfo.duplicateIds]);
 
   const paginatedParticipaciones = useMemo(() => {
-    const start = (participacionesPage - 1) * 12;
-    return filteredParticipaciones.slice(start, start + 12);
-  }, [filteredParticipaciones, participacionesPage]);
+    const perPage = participacionViewMode === 'tabla' ? 25 : 12;
+    const start = (participacionesPage - 1) * perPage;
+    return filteredParticipaciones.slice(start, start + perPage);
+  }, [filteredParticipaciones, participacionesPage, participacionViewMode]);
 
   const totalParticipacionesPages = useMemo(() => {
-    return Math.ceil(filteredParticipaciones.length / 12);
-  }, [filteredParticipaciones]);
+    const perPage = participacionViewMode === 'tabla' ? 25 : 12;
+    return Math.ceil(filteredParticipaciones.length / perPage);
+  }, [filteredParticipaciones, participacionViewMode]);
 
   const totalInvitados = useMemo(() => {
     return participaciones.reduce((sum, p) => sum + (p.cantidadInvitados || 0), 0);
@@ -276,6 +381,202 @@ export const AdminCalendario: React.FC = () => {
   const filteredTotalInvitados = useMemo(() => {
     return filteredParticipaciones.reduce((sum, p) => sum + (p.cantidadInvitados || 0), 0);
   }, [filteredParticipaciones]);
+
+  const participacionStats = useMemo(() => {
+    const leones = filteredParticipaciones.filter(p => p.esSocio).length;
+    const leos = filteredParticipaciones.filter(p => p.esSocioLeo).length;
+    const externos = filteredParticipaciones.filter(p => !p.esSocio && !p.esSocioLeo).length;
+    const presentes = filteredParticipaciones.filter(p => !!p.asistio).length;
+    const presentesPersonas = filteredParticipaciones
+      .filter(p => !!p.asistio)
+      .reduce((sum, p) => sum + 1 + (p.cantidadInvitados || 0), 0);
+    return { leones, leos, externos, presentes, presentesPersonas };
+  }, [filteredParticipaciones]);
+
+  const handleToggleCheckIn = async (p: RegistroParticipacion) => {
+    const nextAsistio = !p.asistio;
+    const updated: RegistroParticipacion = {
+      ...p,
+      asistio: nextAsistio,
+      horaCheckIn: nextAsistio ? new Date().toISOString() : undefined
+    };
+    setParticipaciones(prev => prev.map(item => item.id === p.id ? updated : item));
+    try {
+      await firebaseService.saveRegistroParticipacion(updated);
+    } catch (err) {
+      console.error("Error updating check-in:", err);
+      setParticipaciones(prev => prev.map(item => item.id === p.id ? p : item));
+      showAlert("No se pudo actualizar el Check-in", "error");
+    }
+  };
+
+  const handleMergeDuplicates = async () => {
+    if (duplicateInfo.duplicateGroups.length === 0) return;
+    const ok = await showConfirm(
+      "Fusionar y Limpiar Fichas Duplicadas",
+      `Se conservará la ficha más reciente de cada persona (${duplicateInfo.duplicateGroups.length} personas) preservando su Check-in si aplica, y se eliminarán ${duplicateInfo.redundantCount} fichas redundantes de Firestore. ¿Continuar?`,
+      { type: 'danger', confirmText: `Limpiar ${duplicateInfo.redundantCount} duplicados`, cancelText: 'Cancelar' }
+    );
+    if (!ok) return;
+
+    setIsMergingDuplicates(true);
+    try {
+      const idsToDelete: string[] = [];
+      const updatedKeepMap = new Map<string, RegistroParticipacion>();
+
+      for (const group of duplicateInfo.duplicateGroups) {
+        const [keep, ...redundants] = group;
+        const anyAsistio = group.some(item => !!item.asistio);
+        const firstCheckIn = group.find(item => item.horaCheckIn)?.horaCheckIn;
+        const mergedKeep: RegistroParticipacion = {
+          ...keep,
+          asistio: anyAsistio || undefined,
+          horaCheckIn: anyAsistio ? (firstCheckIn || keep.horaCheckIn) : undefined
+        };
+
+        if (anyAsistio && !keep.asistio) {
+          await firebaseService.saveRegistroParticipacion(mergedKeep);
+        }
+        updatedKeepMap.set(mergedKeep.id, mergedKeep);
+
+        for (const r of redundants) {
+          await firebaseService.deleteRegistroParticipacion(r.id);
+          idsToDelete.push(r.id);
+        }
+      }
+
+      const deletedSet = new Set(idsToDelete);
+      setParticipaciones(prev =>
+        prev
+          .filter(p => !deletedSet.has(p.id))
+          .map(p => updatedKeepMap.get(p.id) || p)
+      );
+      if (participacionFilterTipo === 'duplicados') {
+        setParticipacionFilterTipo('todos');
+      }
+      showAlert(`✅ Limpieza completada: se eliminaron ${idsToDelete.length} fichas redundantes.`, "success");
+    } catch (err) {
+      console.error("Error merging duplicates:", err);
+      showAlert("Ocurrió un error al depurar las fichas duplicadas.", "error");
+    } finally {
+      setIsMergingDuplicates(false);
+    }
+  };
+
+  const handleSaveManualAsistente = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const actId = manualAsistenteForm.actividadId || (participacionFilterActividad !== 'Todas' ? participacionFilterActividad : actividades[0]?.id || '');
+    const cleanPhone = manualAsistenteForm.telefonoDigitos.replace(/\D/g, '');
+    if (!actId || !manualAsistenteForm.nombre.trim() || cleanPhone.length !== 8) {
+      showAlert("Completa actividad, nombre y teléfono de 8 dígitos.", "error");
+      return;
+    }
+
+    setIsSavingManualAsistente(true);
+    try {
+      const selectedAct = actividades.find(a => a.id === actId);
+      const existing = await firebaseService.findExistingRegistroParticipacion(actId, cleanPhone, manualAsistenteForm.nombre.trim());
+
+      const targetId = existing ? existing.id : `rsvp_${actId}_${cleanPhone}`;
+      const record: RegistroParticipacion = {
+        ...(existing || {}),
+        id: targetId,
+        actividadId: actId,
+        actividadTitulo: selectedAct?.titulo || existing?.actividadTitulo || 'Actividad del Club',
+        nombre: manualAsistenteForm.nombre.trim(),
+        esSocio: manualAsistenteForm.esSocio,
+        esSocioLeo: manualAsistenteForm.esSocioLeo,
+        telefono: `+502${cleanPhone}`,
+        llevaInvitados: manualAsistenteForm.llevaInvitados,
+        cantidadInvitados: manualAsistenteForm.llevaInvitados ? Math.max(1, manualAsistenteForm.cantidadInvitados) : 0,
+        fechaRegistro: existing?.fechaRegistro || new Date().toISOString(),
+        asistio: manualAsistenteForm.asistio,
+        horaCheckIn: manualAsistenteForm.asistio ? (existing?.horaCheckIn || new Date().toISOString()) : undefined
+      };
+
+      await firebaseService.saveRegistroParticipacion(record);
+      setParticipaciones(prev => {
+        const existsInState = prev.some(p => p.id === record.id);
+        return existsInState ? prev.map(p => p.id === record.id ? record : p) : [record, ...prev];
+      });
+      showAlert(
+        existing
+          ? `✅ Se actualizó la ficha existente de ${record.nombre} (sin crear duplicado).`
+          : `✅ Asistente ${record.nombre} registrado exitosamente.`,
+        "success"
+      );
+      setShowManualAsistenteModal(false);
+      setManualAsistenteForm({
+        actividadId: participacionFilterActividad !== 'Todas' ? participacionFilterActividad : (actividades[0]?.id || ''),
+        nombre: '',
+        telefonoDigitos: '',
+        esSocio: true,
+        esSocioLeo: false,
+        llevaInvitados: false,
+        cantidadInvitados: 1,
+        asistio: false
+      });
+    } catch (err) {
+      console.error("Error saving manual attendee:", err);
+      showAlert("No se pudo guardar el registro manual.", "error");
+    } finally {
+      setIsSavingManualAsistente(false);
+    }
+  };
+
+  const handleExportAsistentesCSV = () => {
+    if (filteredParticipaciones.length === 0) return;
+    const headers = ['Nombre', 'Tipo', 'Telefono', 'Actividad', 'Invitados', 'Total Personas', 'Check-In', 'Fecha Registro'];
+    const rows = filteredParticipaciones.map(p => [
+      `"${(p.nombre || '').replace(/"/g, '""')}"`,
+      p.esSocio ? 'Socio Leon' : p.esSocioLeo ? 'Socio Leo' : 'Externo',
+      `"${p.telefono || ''}"`,
+      `"${(p.actividadTitulo || '').replace(/"/g, '""')}"`,
+      p.cantidadInvitados || 0,
+      1 + (p.cantidadInvitados || 0),
+      p.asistio ? 'Presente' : 'Pendiente',
+      `"${formatDisplayDate(p.fechaRegistro)}"`
+    ]);
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Asistencia_Club_Leones_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyAsistentesWhatsApp = () => {
+    if (filteredParticipaciones.length === 0) return;
+    const actName = participacionFilterActividad === 'Todas'
+      ? 'Todas las actividades'
+      : (actividades.find(a => a.id === participacionFilterActividad)?.titulo || 'Actividad');
+    const lines = filteredParticipaciones.map((p, idx) => {
+      const icon = p.asistio ? '✅' : '▫️';
+      const inv = p.cantidadInvitados > 0 ? ` (+${p.cantidadInvitados} inv.)` : '';
+      return `${idx + 1}. ${icon} ${p.nombre}${inv}`;
+    });
+    const text =
+      `🦁 *Control de Asistencia — ${actName}*\n` +
+      `👥 Confirmados: ${filteredParticipaciones.length} (+${filteredTotalInvitados} invitados = ${filteredParticipaciones.length + filteredTotalInvitados} personas)\n` +
+      `✅ Presentes (Check-in): ${participacionStats.presentes}\n\n` +
+      lines.join('\n');
+    navigator.clipboard.writeText(text);
+    showAlert("Resumen de asistencia copiado para WhatsApp.", "success");
+  };
+
+  const openWhatsAppReminder = (p: RegistroParticipacion) => {
+    const digits = (p.telefono || '').replace(/\D/g, '').slice(-8);
+    if (digits.length !== 8) return;
+    const act = actividades.find(a => a.id === p.actividadId);
+    const fechaTxt = act?.fecha ? `\n📅 Fecha: ${formatDisplayDate(act.fecha)}` : '';
+    const lugarTxt = act?.lugar ? `\n📍 Lugar: ${act.lugar}` : '';
+    const msg = `🦁 Hola ${p.nombre}, te saludamos del *Club de Leones Quetzaltenango*. Te recordamos tu asistencia confirmada a *${p.actividadTitulo}*${fechaTxt}${lugarTxt}.\n\n¡Será un gusto saludarte!`;
+    window.open(`https://wa.me/502${digits}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
 
   const handleDeleteParticipacion = async (id: string) => {
     if (!(await showConfirm("Eliminar Confirmación", "¿Está seguro de eliminar esta confirmación de participación?", { type: 'danger', confirmText: 'Eliminar', cancelText: 'Cancelar' }))) return;
@@ -2449,65 +2750,233 @@ export const AdminCalendario: React.FC = () => {
         </div>
       ) : calendarioSubTab === 'asistentes' ? (
         /* Asistentes / RSVP Section */
-        <div className="space-y-6 animate-in fade-in duration-300">
-          {/* Stats Summary Dashboard */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-left">
-            <div className="bg-gradient-to-r from-blue-900 to-indigo-900 p-5 rounded-[1.8rem] text-white shadow-md shadow-blue-900/10">
-              <span className="text-[9px] font-black uppercase tracking-wider opacity-80">Registros de Asistencia</span>
-              <p className="text-2xl font-black mt-1">{filteredParticipaciones.length} confirmados</p>
+        <div className="space-y-5 animate-in fade-in duration-300">
+          {/* Alerta Anti-Redundancia si existen duplicados */}
+          {duplicateInfo.redundantCount > 0 && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+              <div className="flex items-start space-x-3 text-left">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-amber-950">
+                    Detector Anti-Redundancia: {duplicateInfo.redundantCount} {duplicateInfo.redundantCount === 1 ? 'ficha duplicada' : 'fichas duplicadas'} en {duplicateInfo.duplicateGroups.length} {duplicateInfo.duplicateGroups.length === 1 ? 'persona' : 'personas'}
+                  </h4>
+                  <p className="text-xs text-amber-800 mt-0.5 leading-snug">
+                    Se detectaron registros repetidos (mismo teléfono o nombre) en la misma actividad. Fusiónalos en 1 clic para mantener el aforo real exacto.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setParticipacionFilterTipo(participacionFilterTipo === 'duplicados' ? 'todos' : 'duplicados')}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold transition-all cursor-pointer"
+                >
+                  {participacionFilterTipo === 'duplicados' ? 'Ver Todos' : 'Revisar Duplicados'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleMergeDuplicates}
+                  disabled={isMergingDuplicates}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black transition-all shadow-sm flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isMergingDuplicates ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                  <span>{isMergingDuplicates ? 'Fusionando...' : `Limpiar ${duplicateInfo.redundantCount} Duplicados`}</span>
+                </button>
+              </div>
             </div>
-            <div className="bg-white p-5 rounded-[1.8rem] border border-slate-200/80 shadow-sm">
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Acompañantes / Invitados</span>
-              <p className="text-2xl font-black text-slate-800 mt-1">{filteredTotalInvitados} invitados</p>
+          )}
+
+          {/* Stats Summary Dashboard (4 KPIs con desglose y Check-in real) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-left">
+            <div className="bg-gradient-to-br from-blue-900 to-indigo-900 p-4 sm:p-5 rounded-3xl text-white shadow-md shadow-blue-900/10">
+              <span className="text-[9px] font-black uppercase tracking-wider opacity-80">Confirmados (Fichas)</span>
+              <p className="text-2xl font-black mt-1">{filteredParticipaciones.length}</p>
+              <p className="text-[10px] text-blue-200 font-bold mt-1">
+                🦁 {participacionStats.leones} • 🐾 {participacionStats.leos} • 👤 {participacionStats.externos}
+              </p>
             </div>
-            <div className="bg-white p-5 rounded-[1.8rem] border border-slate-200/80 shadow-sm">
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Aforo Total Estimado</span>
-              <p className="text-2xl font-black text-blue-900 mt-1">{filteredParticipaciones.length + filteredTotalInvitados} personas</p>
+            <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+              <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Acompañantes</span>
+              <p className="text-2xl font-black text-slate-800 mt-1">{filteredTotalInvitados}</p>
+              <p className="text-[10px] text-slate-400 font-bold mt-1">Invitados registrados</p>
+            </div>
+            <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+              <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider">Aforo Estimado</span>
+              <p className="text-2xl font-black text-blue-900 mt-1">{filteredParticipaciones.length + filteredTotalInvitados}</p>
+              <p className="text-[10px] text-slate-400 font-bold mt-1">Personas totales</p>
+            </div>
+            <div className="bg-emerald-50/70 p-4 sm:p-5 rounded-3xl border border-emerald-200/80 shadow-sm">
+              <span className="text-[9px] font-black text-emerald-700 uppercase tracking-wider">Check-in en Puerta</span>
+              <p className="text-2xl font-black text-emerald-800 mt-1">
+                {participacionStats.presentes}
+                <span className="text-xs font-bold text-emerald-600 ml-1">/ {filteredParticipaciones.length}</span>
+              </p>
+              <p className="text-[10px] text-emerald-700 font-bold mt-1">
+                {participacionStats.presentesPersonas} personas presentes
+              </p>
             </div>
           </div>
 
-          {/* Filters & Search */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col xl:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full xl:w-1/3 text-left">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-              <input 
-                type="text" 
-                placeholder="Buscar por nombre, teléfono o actividad..."
-                value={participacionSearch}
-                onChange={e => setParticipacionSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white transition-all text-sm outline-none font-semibold text-slate-800"
-              />
-            </div>
-            
-            <div className="flex flex-col md:flex-row gap-4 w-full xl:w-auto items-center justify-end">
-              <div className="flex items-center space-x-2 w-full md:w-auto">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider shrink-0">Actividad:</span>
+          {/* Barra de Acciones Principales */}
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+            <div className="flex flex-col xl:flex-row gap-3 items-center justify-between">
+              <div className="relative w-full xl:w-1/3 text-left">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                <input 
+                  type="text" 
+                  placeholder="Buscar por nombre, teléfono o actividad..."
+                  value={participacionSearch}
+                  onChange={e => setParticipacionSearch(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white transition-all text-xs font-bold text-slate-800 outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2 w-full xl:w-auto items-center justify-end">
                 <select
                   value={participacionFilterActividad}
                   onChange={e => setParticipacionFilterActividad(e.target.value)}
-                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white text-xs font-bold text-slate-700 outline-none w-full md:w-auto"
+                  className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white text-xs font-bold text-slate-700 outline-none max-w-full sm:max-w-[230px]"
                 >
                   <option value="Todas">Todas las actividades</option>
                   {actividades.map(act => (
                     <option key={act.id} value={act.id}>{act.titulo}</option>
                   ))}
                 </select>
-              </div>
 
-              <div className="flex items-center space-x-2 w-full md:w-auto">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider shrink-0">Ordenar:</span>
                 <select
                   value={participacionSort}
                   onChange={e => setParticipacionSort(e.target.value as any)}
-                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white text-xs font-bold text-slate-700 outline-none w-full md:w-auto"
+                  className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-900 focus:bg-white text-xs font-bold text-slate-700 outline-none"
                 >
-                  <option value="fechaDesc">Fecha de Registro (Reciente)</option>
-                  <option value="fechaAsc">Fecha de Registro (Antigua)</option>
+                  <option value="fechaDesc">Más recientes</option>
+                  <option value="fechaAsc">Más antiguos</option>
                   <option value="nombreAsc">Nombre (A - Z)</option>
                   <option value="nombreDesc">Nombre (Z - A)</option>
                 </select>
+
+                {/* Toggle Vista Tarjetas / Tabla Compacta */}
+                <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setParticipacionViewMode('tabla')}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 transition-all cursor-pointer ${
+                      participacionViewMode === 'tabla' ? 'bg-blue-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Vista tabla compacta para pasar lista rápido"
+                  >
+                    <List size={14} />
+                    <span className="hidden sm:inline">Lista</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setParticipacionViewMode('tarjetas')}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1 transition-all cursor-pointer ${
+                      participacionViewMode === 'tarjetas' ? 'bg-blue-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Vista en tarjetas"
+                  >
+                    <LayoutGrid size={14} />
+                    <span className="hidden sm:inline">Tarjetas</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Chips de Filtro Rápido por Tipo y Check-in */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { id: 'todos', label: 'Todos' },
+                  { id: 'socio', label: '🦁 Leones' },
+                  { id: 'leo', label: '🐾 Leos' },
+                  { id: 'externo', label: '👤 Externos' },
+                  { id: 'presentes', label: '✅ Presentes' },
+                  { id: 'ausentes', label: '⏳ Sin Check-in' }
+                ] as const).map(chip => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setParticipacionFilterTipo(chip.id)}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-all cursor-pointer ${
+                      participacionFilterTipo === chip.id
+                        ? 'bg-blue-900 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+                {duplicateInfo.redundantCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setParticipacionFilterTipo('duplicados')}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-all cursor-pointer ${
+                      participacionFilterTipo === 'duplicados'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    }`}
+                  >
+                    ⚠️ Duplicados ({duplicateInfo.duplicateIds.size})
+                  </button>
+                )}
               </div>
 
+              {/* Botones de Acción Rápida */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualAsistenteForm(prev => ({
+                      ...prev,
+                      actividadId: participacionFilterActividad !== 'Todas' ? participacionFilterActividad : (actividades[0]?.id || '')
+                    }));
+                    setShowManualAsistenteModal(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                >
+                  <Plus size={14} />
+                  <span>Registrar Asistente</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={fetchParticipaciones}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all cursor-pointer"
+                  title="Recargar registros desde Firestore"
+                >
+                  <RefreshCw size={14} className={loadingParticipaciones ? 'animate-spin' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyAsistentesWhatsApp}
+                  disabled={filteredParticipaciones.length === 0}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                  title="Copiar resumen formateado para grupo de WhatsApp"
+                >
+                  <Copy size={13} />
+                  <span className="hidden sm:inline">WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportAsistentesCSV}
+                  disabled={filteredParticipaciones.length === 0}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                  title="Descargar hoja de cálculo CSV (Excel)"
+                >
+                  <Download size={13} />
+                  <span className="hidden sm:inline">CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintAsistentes}
+                  disabled={filteredParticipaciones.length === 0}
+                  className="px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Printer size={14} />
+                  <span>PDF</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -2517,130 +2986,260 @@ export const AdminCalendario: React.FC = () => {
             </div>
           ) : filteredParticipaciones.length === 0 ? (
             <div className="bg-white border rounded-3xl p-12 text-center text-slate-450 font-bold italic shadow-sm">
-              No se encontraron registros de asistencia confirmada.
+              No se encontraron registros de asistencia con los filtros actuales.
             </div>
           ) : (
-            <div className="space-y-6">
-              {/* Header Bar with Print Button */}
-              <div className="flex flex-col sm:flex-row justify-between items-center bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm gap-4">
-                <div className="text-left font-sans">
-                  <p className="text-sm font-black text-slate-800 uppercase tracking-wider">Registros de Asistencia</p>
-                  <p className="text-xs text-slate-450 mt-0.5">La lista a continuación está filtrada y lista para imprimir.</p>
+            <div className="space-y-5">
+              {participacionViewMode === 'tabla' ? (
+                /* VISTA TABLA COMPACTA (IDEAL PARA PASAR LISTA / CHECK-IN) */
+                <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          <th className="py-3.5 px-4">Check-in</th>
+                          <th className="py-3.5 px-4">Asistente</th>
+                          <th className="py-3.5 px-4">Actividad</th>
+                          <th className="py-3.5 px-4">Contacto</th>
+                          <th className="py-3.5 px-4 text-center">Invitados</th>
+                          <th className="py-3.5 px-4 text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {paginatedParticipaciones.map(p => {
+                          const isDup = duplicateInfo.duplicateIds.has(p.id);
+                          return (
+                            <tr
+                              key={p.id}
+                              className={`transition-colors ${p.asistio ? 'bg-emerald-50/40' : isDup ? 'bg-amber-50/40' : 'hover:bg-slate-50/80'}`}
+                            >
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleCheckIn(p)}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                                    p.asistio
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : 'bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-800'
+                                  }`}
+                                >
+                                  {p.asistio ? <CheckCircle2 size={13} /> : <Clock size={13} />}
+                                  <span>{p.asistio ? 'Presente' : 'Marcar'}</span>
+                                </button>
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                  <span>{p.nombre}</span>
+                                  {isDup && (
+                                    <span className="text-[9px] font-black uppercase bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded-full">
+                                      ⚠️ Duplicado
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5">
+                                  {p.esSocio ? (
+                                    <span className="text-[10px] font-bold text-blue-800">🦁 Socio León</span>
+                                  ) : p.esSocioLeo ? (
+                                    <span className="text-[10px] font-bold text-indigo-700">🐾 Socio Leo</span>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-slate-500">👤 Externo</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 max-w-[200px]">
+                                <p className="font-bold text-blue-900 truncate" title={p.actividadTitulo}>{p.actividadTitulo}</p>
+                                <p className="text-[10px] text-slate-400">{formatDisplayDate(p.fechaRegistro)}</p>
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-slate-700">
+                                {p.telefono}
+                              </td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                {p.cantidadInvitados > 0 ? (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-black text-[10px]">
+                                    +{p.cantidadInvitados}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 font-semibold">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openWhatsAppReminder(p)}
+                                    className="p-2 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white transition-all cursor-pointer"
+                                    title="Enviar recordatorio por WhatsApp"
+                                  >
+                                    <MessageCircle size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingParticipacion(p);
+                                      setShowEditParticipacion(true);
+                                    }}
+                                    className="p-2 rounded-lg bg-slate-100 hover:bg-blue-900 text-slate-600 hover:text-white transition-all cursor-pointer"
+                                    title="Editar"
+                                  >
+                                    <Edit size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteParticipacion(p.id)}
+                                    className="p-2 rounded-lg bg-slate-100 hover:bg-red-600 text-slate-500 hover:text-white transition-all cursor-pointer"
+                                    title="Eliminar"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handlePrintAsistentes}
-                  className="w-full sm:w-auto flex items-center justify-center gap-2 bg-blue-900 hover:bg-blue-800 text-white font-extrabold text-sm px-6 py-3.5 rounded-xl transition-all shadow-md active:scale-95 cursor-pointer"
-                >
-                  <Printer size={16} />
-                  <span>Imprimir Lista Oficial (PDF)</span>
-                </button>
-              </div>
+              ) : (
+                /* VISTA TARJETAS */
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-left">
+                  {paginatedParticipaciones.map(p => {
+                    const isDup = duplicateInfo.duplicateIds.has(p.id);
+                    return (
+                      <div 
+                        key={p.id} 
+                        className={`bg-white rounded-[2rem] p-6 border shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between relative overflow-hidden ${
+                          isDup ? 'border-amber-300 ring-1 ring-amber-200' : p.asistio ? 'border-emerald-300' : 'border-slate-200/80'
+                        }`}
+                      >
+                        {/* Accent color bar based on membership / status */}
+                        <div className={`absolute top-0 left-0 w-full h-1.5 ${
+                          p.asistio ? 'bg-emerald-500' :
+                          isDup ? 'bg-amber-500' :
+                          p.esSocio ? 'bg-blue-900' :
+                          p.esSocioLeo ? 'bg-indigo-600' :
+                          'bg-slate-300'
+                        }`} />
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-left">
-                {paginatedParticipaciones.map(p => (
-                  <div 
-                    key={p.id} 
-                    className="bg-white rounded-[2rem] p-6 border border-slate-200/80 shadow-md shadow-slate-100/50 hover:shadow-lg hover:border-slate-350 transition-all duration-300 flex flex-col justify-between relative overflow-hidden"
-                  >
-                    {/* Accent color bar based on membership */}
-                    <div className={`absolute top-0 left-0 w-full h-1.5 ${
-                      p.esSocio ? 'bg-blue-900' :
-                      p.esSocioLeo ? 'bg-indigo-600' :
-                      'bg-slate-355'
-                    }`} />
+                        <div className="space-y-4">
+                          {/* Header */}
+                          <div className="flex justify-between items-start gap-2">
+                            <div className="space-y-1.5 text-left">
+                              <h4 className="text-base font-black text-slate-900 tracking-tight leading-tight">{p.nombre}</h4>
+                              <div className="flex flex-wrap gap-1.5">
+                                {p.esSocio && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-50 text-blue-900 border border-blue-200">
+                                    🦁 Socio León
+                                  </span>
+                                )}
+                                {p.esSocioLeo && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-900 border border-indigo-200">
+                                    🐾 Socio Leo
+                                  </span>
+                                )}
+                                {!p.esSocio && !p.esSocioLeo && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-slate-50 text-slate-600 border border-slate-200">
+                                    👤 Externo / Invitado
+                                  </span>
+                                )}
+                                {isDup && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                    ⚠️ Posible Duplicado
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            
+                            <div className="flex items-center space-x-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openWhatsAppReminder(p)}
+                                className="w-8 h-8 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                                title="Enviar recordatorio por WhatsApp"
+                              >
+                                <MessageCircle size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingParticipacion(p);
+                                  setShowEditParticipacion(true);
+                                }}
+                                className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-400 hover:text-blue-900 flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                                title="Editar Registro"
+                              >
+                                <Edit size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteParticipacion(p.id)}
+                                className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-600 flex items-center justify-center transition-all shadow-xs cursor-pointer"
+                                title="Eliminar Registro"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
 
-                    <div className="space-y-4">
-                      {/* Header */}
-                      <div className="flex justify-between items-start">
-                        <div className="space-y-1.5 pr-6 text-left">
-                          <h4 className="text-base font-black text-slate-855 tracking-tight leading-tight">{p.nombre}</h4>
-                          <div className="flex flex-wrap gap-1.5">
-                            {p.esSocio && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-50 text-blue-900 border border-blue-150">
-                                🦁 Socio León
+                          {/* RSVP Info */}
+                          <div className="space-y-2.5 pt-3 border-t border-slate-100/80 text-xs font-bold text-slate-700">
+                            <div className="flex items-center space-x-2.5">
+                              <Calendar size={14} className="text-slate-400 shrink-0" />
+                              <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Actividad:</span>
+                              <span className="text-blue-900 font-extrabold line-clamp-1">{p.actividadTitulo}</span>
+                            </div>
+                            
+                            <div className="flex items-center space-x-2.5">
+                              <Phone size={14} className="text-slate-400 shrink-0" />
+                              <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Contacto:</span>
+                              <a href={`tel:${p.telefono}`} className="text-slate-600 hover:text-blue-950 font-mono">{p.telefono}</a>
+                            </div>
+
+                            <div className="flex items-center space-x-2.5">
+                              <Users size={14} className="text-slate-400 shrink-0" />
+                              <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Acompañantes:</span>
+                              <span>
+                                {p.llevaInvitados ? (
+                                  <span className="text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-100 text-[10px] font-black">
+                                    {p.cantidadInvitados} invitados
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-450 font-semibold">Ninguno</span>
+                                )}
                               </span>
-                            )}
-                            {p.esSocioLeo && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-900 border border-indigo-150">
-                                🐾 Socio Leo
-                              </span>
-                            )}
-                            {!p.esSocio && !p.esSocioLeo && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-slate-50 text-slate-550 border border-slate-200">
-                                👤 Externo / Invitado
-                              </span>
-                            )}
+                            </div>
                           </div>
                         </div>
-                        
-                        <div className="flex items-center space-x-2 shrink-0">
+
+                        {/* Check-in + Date Footer */}
+                        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingParticipacion(p);
-                              setShowEditParticipacion(true);
-                            }}
-                            className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-400 hover:text-blue-900 flex items-center justify-center transition-all shadow-sm active:scale-95 cursor-pointer"
-                            title="Editar Registro"
+                            onClick={() => handleToggleCheckIn(p)}
+                            className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                              p.asistio
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-800'
+                            }`}
                           >
-                            <Edit size={14} />
+                            {p.asistio ? <CheckCircle2 size={14} /> : <Clock size={14} />}
+                            <span>{p.asistio ? 'Asistió (Check-in ✓)' : 'Marcar Llegada'}</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteParticipacion(p.id)}
-                            className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-red-50 text-slate-400 hover:text-red-650 flex items-center justify-center transition-all shadow-sm active:scale-95 cursor-pointer"
-                            title="Eliminar Registro"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* RSVP Info */}
-                      <div className="space-y-2.5 pt-3 border-t border-slate-100/80 text-xs font-bold text-slate-700">
-                        <div className="flex items-center space-x-2.5">
-                          <Calendar size={14} className="text-slate-400 shrink-0" />
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Actividad:</span>
-                          <span className="text-blue-900 font-extrabold line-clamp-1">{p.actividadTitulo}</span>
-                        </div>
-                        
-                        <div className="flex items-center space-x-2.5">
-                          <Phone size={14} className="text-slate-400 shrink-0" />
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Contacto:</span>
-                          <a href={`tel:${p.telefono}`} className="text-slate-600 hover:text-blue-950 font-mono">{p.telefono}</a>
-                        </div>
-
-                        <div className="flex items-center space-x-2.5">
-                          <Users size={14} className="text-slate-400 shrink-0" />
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wider mr-1">Acompañantes:</span>
-                          <span>
-                            {p.llevaInvitados ? (
-                              <span className="text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-100 text-[10px] font-black">
-                                {p.cantidadInvitados} invitados
-                              </span>
-                            ) : (
-                              <span className="text-slate-450 font-semibold">Ninguno</span>
-                            )}
+                          <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
+                            {formatDisplayDate(p.fechaRegistro)}
                           </span>
                         </div>
                       </div>
-                    </div>
-
-                    {/* Date Footer */}
-                    <div className="mt-4 pt-3 border-t border-slate-55 flex items-center justify-between text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">
-                      <span>Registro</span>
-                      <span>{formatDisplayDate(p.fechaRegistro)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Pagination controls */}
               {totalParticipacionesPages > 1 && (
                 <div className="flex flex-col sm:flex-row items-center justify-between pt-6 border-t border-slate-100 gap-4">
                   <p className="text-[10px] text-slate-400 font-black uppercase tracking-wider">
-                    Mostrando {Math.min(filteredParticipaciones.length, (participacionesPage - 1) * 12 + 1)} - {Math.min(filteredParticipaciones.length, participacionesPage * 12)} de {filteredParticipaciones.length} asistentes
+                    Mostrando {Math.min(filteredParticipaciones.length, (participacionesPage - 1) * (participacionViewMode === 'tabla' ? 25 : 12) + 1)} - {Math.min(filteredParticipaciones.length, participacionesPage * (participacionViewMode === 'tabla' ? 25 : 12))} de {filteredParticipaciones.length} asistentes
                   </p>
                   <div className="flex items-center space-x-1.5">
                     <button
@@ -2832,6 +3431,154 @@ export const AdminCalendario: React.FC = () => {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal Registro Manual de Asistente (con validación Anti-Duplicados) */}
+      {showManualAsistenteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full space-y-5 shadow-2xl border border-slate-200 text-left">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-black text-blue-900">Registrar Asistente Manual</h3>
+                <p className="text-[11px] text-slate-500 font-semibold">
+                  Si el teléfono o nombre ya existe en la actividad, se actualizará sin duplicar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManualAsistenteModal(false)}
+                className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManualAsistente} className="space-y-4">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Actividad *</label>
+                <select
+                  required
+                  value={manualAsistenteForm.actividadId}
+                  onChange={e => setManualAsistenteForm(prev => ({ ...prev, actividadId: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-900/20"
+                >
+                  <option value="">Selecciona una actividad...</option>
+                  {actividades.map(act => (
+                    <option key={act.id} value={act.id}>{act.titulo}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Nombre Completo *</label>
+                <input
+                  type="text"
+                  required
+                  value={manualAsistenteForm.nombre}
+                  onChange={e => setManualAsistenteForm(prev => ({ ...prev, nombre: e.target.value }))}
+                  placeholder="Ej. Carlos Mendoza"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-900/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Teléfono (8 dígitos) *</label>
+                <div className="flex gap-2">
+                  <span className="px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-500">+502</span>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={8}
+                    value={manualAsistenteForm.telefonoDigitos}
+                    onChange={e => setManualAsistenteForm(prev => ({ ...prev, telefonoDigitos: e.target.value.replace(/\D/g, '').slice(0, 8) }))}
+                    placeholder="55551234"
+                    className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-900/20"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setManualAsistenteForm(prev => ({ ...prev, esSocio: true, esSocioLeo: false }))}
+                  className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                    manualAsistenteForm.esSocio ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  🦁 León
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManualAsistenteForm(prev => ({ ...prev, esSocio: false, esSocioLeo: true }))}
+                  className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                    manualAsistenteForm.esSocioLeo ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  🐾 Leo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManualAsistenteForm(prev => ({ ...prev, esSocio: false, esSocioLeo: false }))}
+                  className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                    !manualAsistenteForm.esSocio && !manualAsistenteForm.esSocioLeo ? 'bg-slate-800 text-white border-slate-800' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  👤 Externo
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <label className="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualAsistenteForm.llevaInvitados}
+                    onChange={e => setManualAsistenteForm(prev => ({ ...prev, llevaInvitados: e.target.checked }))}
+                    className="w-4 h-4 accent-blue-900"
+                  />
+                  <span>Lleva acompañantes</span>
+                </label>
+                {manualAsistenteForm.llevaInvitados && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={manualAsistenteForm.cantidadInvitados}
+                    onChange={e => setManualAsistenteForm(prev => ({ ...prev, cantidadInvitados: Math.max(1, Number(e.target.value) || 1) }))}
+                    className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-black text-center"
+                  />
+                )}
+              </div>
+
+              <label className="flex items-center space-x-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs font-bold text-emerald-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={manualAsistenteForm.asistio}
+                  onChange={e => setManualAsistenteForm(prev => ({ ...prev, asistio: e.target.checked }))}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>Marcar como Presente (Check-in inmediato)</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualAsistenteModal(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingManualAsistente}
+                  className="px-5 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingManualAsistente ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  <span>Guardar Asistente</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

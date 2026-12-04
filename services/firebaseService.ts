@@ -1083,6 +1083,58 @@ export const firebaseService = {
   },
 
   // ================= CONFIRMACIÓN DE PARTICIPACIÓN (RSVP) =================
+  findExistingRegistroParticipacion: async (
+    actividadId: string,
+    telefonoRaw: string,
+    nombreRaw?: string
+  ): Promise<RegistroParticipacion | null> => {
+    try {
+      const phoneDigits = telefonoRaw.replace(/\D/g, '').slice(-8);
+      const normName = (nombreRaw || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+
+      // 1. Chequeo directo por ID determinístico (rsvp_<actividadId>_<8digitos>)
+      if (phoneDigits.length === 8) {
+        const deterministicId = `rsvp_${actividadId}_${phoneDigits}`;
+        const directSnap = await getDoc(doc(db, "registro_participaciones", deterministicId));
+        if (directSnap.exists()) {
+          return directSnap.data() as RegistroParticipacion;
+        }
+      }
+
+      // 2. Chequeo sobre registros previos de la misma actividad (atrapa IDs legacy rsvp_<timestamp>)
+      const colRef = collection(db, "registro_participaciones");
+      const q = query(colRef, where("actividadId", "==", actividadId));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        const item = d.data() as RegistroParticipacion;
+        const itemDigits = (item.telefono || '').replace(/\D/g, '').slice(-8);
+        if (phoneDigits.length === 8 && itemDigits === phoneDigits) {
+          return item;
+        }
+        if (normName && normName.length >= 5) {
+          const itemName = (item.nombre || '')
+            .trim()
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ');
+          if (itemName === normName) {
+            return item;
+          }
+        }
+      }
+      return null;
+    } catch (error) {
+      console.error("Error checking existing RSVP:", error);
+      return null;
+    }
+  },
+
   saveRegistroParticipacion: async (registro: RegistroParticipacion): Promise<void> => {
     try {
       const docRef = doc(db, "registro_participaciones", registro.id);
