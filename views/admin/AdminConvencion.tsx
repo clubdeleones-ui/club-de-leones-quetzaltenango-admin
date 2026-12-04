@@ -158,17 +158,29 @@ export const getNotificacionesDetalle = (reg: ConvencionRegistro) => {
 
 export function AdminConvencion() {
   const { confirm } = useConfirm();
-  const [activeSubTab, setActiveSubTab] = useState<'difusion' | 'registros' | 'proyecciones' | 'config'>('difusion');
+  const [activeSubTab, setActiveSubTab] = useState<'difusion' | 'registros' | 'proyecciones' | 'config'>(() => {
+    const saved = sessionStorage.getItem('admin_convencion_subtab');
+    if (saved && ['difusion', 'registros', 'proyecciones', 'config'].includes(saved)) {
+      return saved as any;
+    }
+    return 'registros';
+  });
+  useEffect(() => {
+    sessionStorage.setItem('admin_convencion_subtab', activeSubTab);
+  }, [activeSubTab]);
   const [activeConfigTab, setActiveConfigTab] = useState<'general' | 'actividades' | 'experiencias' | 'alianzas'>('general');
   
   // Mass Broadcast State
   const [broadcastChannelTab, setBroadcastChannelTab] = useState<'email' | 'telegram'>('email');
+  const [telegramBroadcastMode, setTelegramBroadcastMode] = useState<'canal' | 'dm'>('canal');
   const [broadcastTemplateTipo, setBroadcastTemplateTipo] = useState<TipoCorreoConvencion>('recordatorio_pago');
   const [broadcastSubject, setBroadcastSubject] = useState('⏳ Recordatorio: Completa tu Pago para la LXXV Convención Nacional');
   const [broadcastBody, setBroadcastBody] = useState('');
   const [broadcastTelegramMsg, setBroadcastTelegramMsg] = useState('');
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const [channelFilter, setChannelFilter] = useState<'todos' | 'telegram_activo' | 'telegram_pendiente' | 'email' | 'pagados' | 'pendientes' | 'falta_recordatorio' | 'falta_confirmacion'>('todos');
+  const [channelFilter, setChannelFilter] = useState<'todos' | 'telegram_activo' | 'telegram_pendiente' | 'email' | 'pagados' | 'pendientes' | 'falta_recordatorio' | 'falta_confirmacion' | 'club_xela'>('todos');
+  const [registrosPage, setRegistrosPage] = useState(1);
+  const REGISTROS_PER_PAGE = 20;
   const [broadcastRecipientFilter, setBroadcastRecipientFilter] = useState<'todos' | 'pagados' | 'pendientes' | 'sin_este_comunicado' | 'sin_notificar' | 'notificados' | 'telegram_activo' | 'email'>('pendientes');
   const [broadcastSelectedIds, setBroadcastSelectedIds] = useState<string[]>([]);
   const [broadcastRecipientSearch, setBroadcastRecipientSearch] = useState<string>('');
@@ -339,6 +351,8 @@ export function AdminConvencion() {
   const [emailBody, setEmailBody] = useState<string>('');
   const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
   const [isTestingGmail, setIsTestingGmail] = useState<boolean>(false);
+  const [isTestingTelegram, setIsTestingTelegram] = useState<boolean>(false);
+  const [isSendingCorteTelegram, setIsSendingCorteTelegram] = useState<boolean>(false);
   const [showScriptGuideModal, setShowScriptGuideModal] = useState<boolean>(false);
   const [isCopiedScriptCode, setIsCopiedScriptCode] = useState<boolean>(false);
 
@@ -406,9 +420,9 @@ export function AdminConvencion() {
         setIsTestingGmail(false);
         return;
       }
-      const res = await gmailService.sendTestEmail('convencionleones27@gmail.com', config.googleScriptUrl);
+      const res = await gmailService.sendTestEmail(DEFAULT_GMAIL_SENDER, config.googleScriptUrl);
       if (res.ok) {
-        setSuccessMsg('¡Correo de prueba enviado con éxito a convencionleones27@gmail.com!');
+        setSuccessMsg(`¡Correo de prueba enviado con éxito a ${DEFAULT_GMAIL_SENDER}!`);
         setTimeout(() => setSuccessMsg(''), 4000);
       } else {
         setErrorMsg(res.message || 'No se pudo enviar el correo de prueba.');
@@ -417,6 +431,53 @@ export function AdminConvencion() {
       setErrorMsg('Error al conectar con el Webhook de Google Apps Script: ' + (e.message || ''));
     } finally {
       setIsTestingGmail(false);
+    }
+  };
+
+  const handleTestTelegramConnection = async () => {
+    setIsTestingTelegram(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const ok = await telegramService.sendMessage(
+        config.telegramBotToken || undefined,
+        config.telegramChatId || '',
+        `🧪 <b>Prueba de Conexión — Convención D-3</b>\n\nEl bot <b>@ConvencionLeonesbot</b> está conectado correctamente.\n<i>${new Date().toLocaleString('es-GT')}</i>`
+      );
+      if (ok) {
+        setSuccessMsg(`¡Mensaje de prueba enviado al chat de Telegram (${config.telegramChatId || 'Oficial'})!`);
+        setTimeout(() => setSuccessMsg(''), 4000);
+      } else {
+        setErrorMsg('No se pudo enviar la prueba de Telegram. Verifica el Chat ID y que el bot sea administrador o esté iniciado.');
+      }
+    } catch (e: any) {
+      setErrorMsg('Error probando Telegram: ' + (e.message || ''));
+    } finally {
+      setIsTestingTelegram(false);
+    }
+  };
+
+  const handleSendCorteTelegram = async () => {
+    setIsSendingCorteTelegram(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const ok = await telegramService.notifyCorteDiarioConvencion(
+        registros,
+        config.aforoMeta || 300,
+        config.telegramBotToken || undefined,
+        config.telegramChatId || ''
+      );
+      if (ok) {
+        setSuccessMsg('¡Corte ejecutivo enviado al grupo de Telegram del comité!');
+        setTimeout(() => setSuccessMsg(''), 4000);
+      } else {
+        setErrorMsg('No se pudo enviar el corte a Telegram.');
+      }
+    } catch {
+      setErrorMsg('Error enviando el corte a Telegram.');
+    } finally {
+      setIsSendingCorteTelegram(false);
     }
   };
 
@@ -1083,6 +1144,9 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
         const notif = getNotificacionesDetalle(r);
         if (notif.hasSent('pago_confirmado')) return false;
       }
+      if (channelFilter === 'club_xela') {
+        if (!(r.club || '').toLowerCase().includes('quetzaltenango')) return false;
+      }
 
       const term = searchTerm.toLowerCase().trim();
       if (!term) return true;
@@ -1229,6 +1293,17 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
     document.body.removeChild(link);
   };
 
+  // Resetear paginación al cambiar filtro, búsqueda u orden
+  useEffect(() => {
+    setRegistrosPage(1);
+  }, [channelFilter, searchTerm, sortOrder]);
+
+  const totalRegistrosPages = Math.max(1, Math.ceil(filteredRegistros.length / REGISTROS_PER_PAGE));
+  const paginatedRegistros = React.useMemo(() => {
+    const start = (registrosPage - 1) * REGISTROS_PER_PAGE;
+    return filteredRegistros.slice(start, start + REGISTROS_PER_PAGE);
+  }, [filteredRegistros, registrosPage]);
+
   const handleUpdateEstadoPago = async (id: string, nuevoEstado: 'Pendiente' | 'Pagado' | 'Checkout_Creado') => {
     try {
       const targetReg = registros.find(r => r.id === id);
@@ -1279,6 +1354,9 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
           config.telegramBotToken,
           config.telegramChatId
         ).catch(() => {});
+        if (updatedReg.telegramChatId) {
+          telegramService.notifyConfirmacionPagoSocio(updatedReg, config.telegramBotToken).catch(() => {});
+        }
 
         setSuccessMsg(`Estado actualizado a "Pagado", acreditado en Cuenta BAC 908326358 y Entrada QR enviada a ${updatedReg.email || 'participante'}.`);
       } else {
@@ -1494,10 +1572,60 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
       setErrorMsg("Por favor escribe el mensaje para Telegram.");
       return;
     }
+
+    if (telegramBroadcastMode === 'dm') {
+      const dmTargets = registros.filter(r => !!r.telegramChatId && String(r.telegramChatId).trim() !== '');
+      if (dmTargets.length === 0) {
+        setErrorMsg("Ningún participante tiene un Chat ID de Telegram vinculado aún.");
+        return;
+      }
+      const okConfirm = await confirm({
+        title: "Enviar Mensaje Directo por Telegram",
+        message: `¿Enviar este comunicado directamente al chat privado de ${dmTargets.length} participantes conectados con @ConvencionLeonesbot?`,
+        confirmLabel: `Enviar a ${dmTargets.length} socios`,
+        danger: false
+      });
+      if (!okConfirm) return;
+
+      setIsBroadcasting(true);
+      setErrorMsg('');
+      setSuccessMsg('');
+      try {
+        const sentIds: string[] = [];
+        for (const r of dmTargets) {
+          const personalized = `🦁 <b>Hola, ${r.nombre}</b>\n\n${broadcastTelegramMsg}\n\n<i>Folio: ${r.id} • LXXV Convención Nacional</i>`;
+          const ok = await telegramService.sendMessage(
+            config.telegramBotToken || undefined,
+            String(r.telegramChatId),
+            personalized
+          );
+          if (ok) sentIds.push(r.id);
+        }
+
+        if (sentIds.length > 0) {
+          await firebaseService.registrarMensajeMasivoEnviado(sentIds, {
+            canal: 'telegram',
+            tipo: 'boletin_telegram',
+            asunto: 'Mensaje Directo Telegram',
+            mensajeResumen: broadcastTelegramMsg.substring(0, 150)
+          });
+          setSuccessMsg(`¡Mensajes directos enviados con éxito a ${sentIds.length} de ${dmTargets.length} participantes en Telegram!`);
+          setBroadcastTelegramMsg('');
+        } else {
+          setErrorMsg('No se pudo entregar el mensaje directo a los chats vinculados.');
+        }
+      } catch {
+        setErrorMsg('Error enviando mensajes directos por Telegram.');
+      } finally {
+        setIsBroadcasting(false);
+      }
+      return;
+    }
+
     const destinationChat = customTelegramDestination.trim() || config.telegramChatId || '';
     const okConfirm = await confirm({
-      title: "Publicar en Telegram",
-      message: `¿Estás seguro de publicar este anuncio en el canal/chat de Telegram (${destinationChat || 'Chat Oficial'})?`,
+      title: "Publicar en Canal / Grupo de Telegram",
+      message: `¿Estás seguro de publicar este anuncio en el canal/grupo de Telegram (${destinationChat || 'Chat Oficial'})?`,
       confirmLabel: "Publicar en Telegram",
       danger: false
     });
@@ -1513,20 +1641,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
         `📢 <b>BOLETÍN OFICIAL DE LA CONVENCIÓN</b>\n\n${broadcastTelegramMsg}\n\n<i>LXXV Convención Nacional • Quetzaltenango 2027</i>`
       );
       if (ok) {
-        // Registrar en los registros de Telegram verificados
-        const telegramVerificados = registros.filter(r => r.telegramVerificado);
-        if (telegramVerificados.length > 0) {
-          await firebaseService.registrarMensajeMasivoEnviado(
-            telegramVerificados.map(r => r.id),
-            {
-              canal: 'telegram',
-              tipo: 'boletin_telegram',
-              asunto: 'Boletín Oficial en Telegram',
-              mensajeResumen: broadcastTelegramMsg.substring(0, 150)
-            }
-          );
-        }
-        setSuccessMsg(`¡Anuncio publicado exitosamente en Telegram (${destinationChat || 'Chat Oficial'})!`);
+        setSuccessMsg(`¡Anuncio publicado exitosamente en el grupo/canal de Telegram (${destinationChat || 'Chat Oficial'})!`);
         setBroadcastTelegramMsg('');
       } else {
         setErrorMsg("No se pudo enviar por Telegram. Verifica que el bot tenga acceso al canal/grupo o el Chat ID.");
@@ -1561,8 +1676,19 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
 
         <div className="flex bg-slate-200/60 p-1.5 rounded-2xl border border-slate-250 gap-1.5 overflow-x-auto">
           <button
+            onClick={() => setActiveSubTab('registros')}
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
+              activeSubTab === 'registros'
+                ? 'bg-blue-900 text-white shadow-md'
+                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
+            }`}
+          >
+            <Users size={15} />
+            <span>Pre-registros ({registros.length})</span>
+          </button>
+          <button
             onClick={() => setActiveSubTab('proyecciones')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer ${
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
               activeSubTab === 'proyecciones'
                 ? 'bg-blue-900 text-white shadow-md'
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
@@ -1573,7 +1699,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
           </button>
           <button
             onClick={() => setActiveSubTab('difusion')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer ${
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
               activeSubTab === 'difusion'
                 ? 'bg-blue-900 text-white shadow-md'
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
@@ -1581,26 +1707,10 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
           >
             <Mail size={15} className="text-amber-400" />
             <span>📢 Difusión Masiva</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              activeSubTab === 'difusion' ? 'bg-amber-400 text-blue-950' : 'bg-slate-300/80 text-slate-800'
-            }`}>
-              {registros.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveSubTab('registros')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer ${
-              activeSubTab === 'registros'
-                ? 'bg-blue-900 text-white shadow-md'
-                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
-            }`}
-          >
-            <Users size={15} />
-            <span>Pre-registros ({registros.length})</span>
           </button>
           <button
             onClick={() => setActiveSubTab('config')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer ${
+            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
               activeSubTab === 'config'
                 ? 'bg-blue-900 text-white shadow-md'
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
@@ -1915,7 +2025,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                           <span>Automatización de Correos con Gmail</span>
                         </h4>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Envíos automáticos desde <strong>convencionleones27@gmail.com</strong> al pre-inscribirse o confirmar pago.
+                          Envíos automáticos desde <strong>{DEFAULT_GMAIL_SENDER}</strong> al pre-inscribirse, pagar con BAC o confirmar depósito.
                         </p>
                       </div>
                       <div className="flex items-center space-x-2">
@@ -2192,15 +2302,26 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                           Envío automático instantáneo de alertas de pre-inscripción y difusiones al canal/grupo oficial.
                         </p>
                       </div>
-                      <a
-                        href="https://t.me/ConvencionLeonesbot"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-bold text-sky-600 hover:text-sky-800 flex items-center space-x-1"
-                      >
-                        <span>@ConvencionLeonesbot</span>
-                        <ExternalLink size={12} />
-                      </a>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          type="button"
+                          onClick={handleTestTelegramConnection}
+                          disabled={isTestingTelegram}
+                          className="bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isTestingTelegram ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} className="text-sky-600" />}
+                          <span>Probar Bot</span>
+                        </button>
+                        <a
+                          href="https://t.me/ConvencionLeonesbot"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-bold text-sky-600 hover:text-sky-800 flex items-center space-x-1"
+                        >
+                          <span>@ConvencionLeonesbot</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3382,30 +3503,59 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                 </div>
 
                 <div className="space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold text-slate-700">
-                        Chat ID o Canal Destino en Telegram
-                      </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 bg-white border border-slate-200 p-1 rounded-xl">
                       <button
                         type="button"
-                        onClick={() => setCustomTelegramDestination('1507920109')}
-                        className="text-[10px] text-blue-900 font-bold hover:underline cursor-pointer"
+                        onClick={() => setTelegramBroadcastMode('canal')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                          telegramBroadcastMode === 'canal' ? 'bg-blue-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
                       >
-                        Usar Chat Oficial (1507920109)
+                        📢 Grupo / Canal Comité
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTelegramBroadcastMode('dm')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                          telegramBroadcastMode === 'dm' ? 'bg-sky-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        💬 Mensaje Directo a Inscritos ({registros.filter(r => !!r.telegramChatId).length})
                       </button>
                     </div>
-                    <input 
-                      type="text"
-                      value={customTelegramDestination}
-                      onChange={(e) => setCustomTelegramDestination(e.target.value)}
-                      placeholder={config.telegramChatId || '1507920109 (Chat o @canal público)'}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-900/10"
-                    />
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Ingresa el Chat ID numérico o el alias del canal público (ej. @convencionleones). Deja en blanco para usar el chat oficial configurado.
-                    </p>
                   </div>
+
+                  {telegramBroadcastMode === 'canal' ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Chat ID o Canal Destino en Telegram
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setCustomTelegramDestination('1507920109')}
+                          className="text-[10px] text-blue-900 font-bold hover:underline cursor-pointer"
+                        >
+                          Usar Chat Oficial (1507920109)
+                        </button>
+                      </div>
+                      <input 
+                        type="text"
+                        value={customTelegramDestination}
+                        onChange={(e) => setCustomTelegramDestination(e.target.value)}
+                        placeholder={config.telegramChatId || '1507920109 (Chat o @canal público)'}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-900/10"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Ingresa el Chat ID numérico o el alias del canal público (ej. @convencionleones). Deja en blanco para usar el chat oficial configurado.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-900 font-semibold">
+                      Se enviará un mensaje directo personalizado (con su nombre y folio) a los <strong>{registros.filter(r => !!r.telegramChatId).length} participantes</strong> que ya iniciaron el bot <strong>@ConvencionLeonesbot</strong>.
+                    </div>
+                  )}
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -3604,6 +3754,38 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                     </button>
                   )}
 
+                  {/* Corte Ejecutivo a Telegram */}
+                  <button
+                    type="button"
+                    onClick={handleSendCorteTelegram}
+                    disabled={isSendingCorteTelegram}
+                    className="flex items-center space-x-1.5 bg-sky-600 hover:bg-sky-700 text-white font-black px-3.5 py-2 rounded-2xl text-xs uppercase tracking-wider transition-all shadow-sm cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
+                    title="Enviar resumen de inscritos y recaudado al grupo del comité en Telegram"
+                  >
+                    {isSendingCorteTelegram ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                    <span className="hidden sm:inline">Corte Telegram</span>
+                  </button>
+
+                  {/* Recordar a Pendientes en 1 clic */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pendientesIds = registros
+                        .filter(r => (r.estadoPago || '').toLowerCase() !== 'pagado' && !getNotificacionesDetalle(r).hasSent('recordatorio_pago') && r.email && r.email.includes('@'))
+                        .map(r => r.id);
+                      setBroadcastChannelTab('email');
+                      setBroadcastTemplateTipo('recordatorio_pago');
+                      setBroadcastRecipientFilter('pendientes');
+                      setBroadcastSelectedIds(pendientesIds);
+                      setActiveSubTab('difusion');
+                    }}
+                    className="flex items-center space-x-1.5 bg-rose-600 hover:bg-rose-700 text-white font-black px-3.5 py-2 rounded-2xl text-xs uppercase tracking-wider transition-all shadow-sm cursor-pointer whitespace-nowrap active:scale-95"
+                    title="Pre-seleccionar pendientes sin recordatorio y abrir envío masivo"
+                  >
+                    <Clock size={13} />
+                    <span className="hidden sm:inline">Recordar Pendientes</span>
+                  </button>
+
                   {/* Salto a Difusión Masiva */}
                   <button
                     type="button"
@@ -3693,6 +3875,17 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                   </button>
                   <button
                     type="button"
+                    onClick={() => setChannelFilter('club_xela')}
+                    className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                      channelFilter === 'club_xela'
+                        ? 'bg-amber-500 text-blue-950 shadow-sm'
+                        : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200/60'
+                    }`}
+                  >
+                    🦁 Club Quetzaltenango ({registros.filter(r => (r.club || '').toLowerCase().includes('quetzaltenango')).length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setChannelFilter('email')}
                     className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                       channelFilter === 'email'
@@ -3734,7 +3927,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {filteredRegistros.map((reg) => {
+                        {paginatedRegistros.map((reg) => {
                           const isPagado = (reg.estadoPago || '').toLowerCase() === 'pagado';
                           const isCheckout = reg.estadoPago === 'Checkout_Creado';
                           const cleanPhone = getCleanPhone(reg.telefono);
@@ -3887,6 +4080,18 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                                     <option value="Pagado">✅ Pagado Confirmado</option>
                                   </select>
 
+                                  {!isPagado && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateEstadoPago(reg.id, 'Pagado')}
+                                      className="mt-1 inline-flex items-center space-x-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-xs transition-all cursor-pointer"
+                                      title="Aprobar pago, acreditar en BAC 908326358 y enviar Entrada QR"
+                                    >
+                                      <CheckCircle size={11} />
+                                      <span>Confirmar Pago</span>
+                                    </button>
+                                  )}
+
                                   <span className="text-[10px] text-slate-400 font-semibold block">
                                     {reg.metodoPago === 'tarjeta' ? '💳 En línea (CyberSource BAC)' : '🏦 BAC Depósito (908326358)'}
                                   </span>
@@ -4028,7 +4233,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
               ) : (
                 /* VISTA TARJETAS DETALLADAS (viewMode === 'tarjetas') */
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {filteredRegistros.map((reg) => {
+                  {paginatedRegistros.map((reg) => {
                     const isPagado = (reg.estadoPago || '').toLowerCase() === 'pagado';
                     const isCheckout = reg.estadoPago === 'Checkout_Creado';
                     const cleanPhone = getCleanPhone(reg.telefono);
@@ -4249,6 +4454,36 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                 <FileText className="w-12 h-12 text-slate-300 mx-auto" />
                 <p className="mt-4 text-slate-800 font-extrabold text-base">No hay pre-registros encontrados</p>
                 <p className="text-xs text-slate-400 mt-1">Los socios que se registren en la landing page aparecerán listados aquí.</p>
+              </div>
+            )}
+
+            {/* Paginación de Pre-registros */}
+            {filteredRegistros.length > REGISTROS_PER_PAGE && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border border-slate-200/80 rounded-2xl px-4 py-3 text-xs font-bold text-slate-600">
+                <span>
+                  Mostrando {((registrosPage - 1) * REGISTROS_PER_PAGE) + 1}–{Math.min(registrosPage * REGISTROS_PER_PAGE, filteredRegistros.length)} de {filteredRegistros.length} participantes
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={registrosPage <= 1}
+                    onClick={() => setRegistrosPage(p => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    Anterior
+                  </button>
+                  <span className="px-2 text-blue-900 font-black">
+                    Página {registrosPage} / {totalRegistrosPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={registrosPage >= totalRegistrosPages}
+                    onClick={() => setRegistrosPage(p => Math.min(totalRegistrosPages, p + 1))}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    Siguiente
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -5434,63 +5669,13 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
               <ol className="list-decimal pl-5 space-y-1.5 font-medium text-slate-700">
                 <li>Ingresa a <a href="https://script.google.com" target="_blank" rel="noopener noreferrer" className="text-blue-600 underline font-bold">script.google.com</a> con <strong>{DEFAULT_GMAIL_SENDER}</strong>.</li>
                 <li>Crea un <strong>Nuevo proyecto</strong>.</li>
-                <li>Pega el código de abajo en <code>Código.gs</code>.</li>
-                <li>Haz clic en <strong>Implementar &gt; Nueva implementación</strong>.</li>
-                <li>Tipo: <strong>Aplicación web</strong>, Ejecutar como: <strong>Yo ({DEFAULT_GMAIL_SENDER})</strong>, Quién tiene acceso: <strong>Cualquiera</strong>.</li>
-                <li>Copia la URL obtenida y pégala en el campo de configuración.</li>
+                <li>Copia el código unificado (Gmail + Pasarela BAC 3DS 2.x) desde <code>docs/GOOGLE_APPS_SCRIPT_GMAIL.md</code> en <code>Código.gs</code>.</li>
+                <li>Guarda y publica en <strong>Implementar &gt; Administrar implementaciones &gt; Nueva versión</strong> con acceso para <strong>Cualquier usuario</strong>.</li>
+                <li>La URL oficial por defecto (<code>{DEFAULT_GOOGLE_SCRIPT_URL}</code>) ya viene preconfigurada en el sistema.</li>
               </ol>
 
-              <div className="pt-2">
-                <div className="flex items-center justify-between bg-slate-900 text-white px-4 py-2 rounded-t-xl text-[11px] font-mono">
-                  <span>Código.gs (Google Apps Script)</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const code = `function doPost(e) {
-  try {
-    var rawData = e.postData ? e.postData.contents : null;
-    if (!rawData) {
-      return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "No data received" })).setMimeType(ContentService.MimeType.JSON);
-    }
-    var data = JSON.parse(rawData);
-    var destinatario = data.email;
-    var asunto = data.asunto || "LXXV Convención Nacional - Club de Leones Quetzaltenango";
-    var mensajeTexto = data.mensajeBienvenida || "Gracias por comunicarte con el Club de Leones de Quetzaltenango.";
-    var htmlBody = data.htmlBody || null;
-    if (!destinatario) {
-      return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Falta email destinatario" })).setMimeType(ContentService.MimeType.JSON);
-    }
-    var options = { name: "Club de Leones Quetzaltenango", replyTo: "${DEFAULT_GMAIL_SENDER}" };
-    if (htmlBody) { options.htmlBody = htmlBody; }
-    GmailApp.sendEmail(destinatario, asunto, mensajeTexto, options);
-    return ContentService.createTextOutput(JSON.stringify({ status: "success", message: "Correo enviado a " + destinatario })).setMimeType(ContentService.MimeType.JSON);
-  } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: error.toString() })).setMimeType(ContentService.MimeType.JSON);
-  }
-}`;
-                      navigator.clipboard.writeText(code);
-                      setIsCopiedScriptCode(true);
-                      setTimeout(() => setIsCopiedScriptCode(false), 3000);
-                    }}
-                    className="text-amber-400 hover:text-amber-300 font-bold flex items-center space-x-1 cursor-pointer"
-                  >
-                    {isCopiedScriptCode ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{isCopiedScriptCode ? '¡Copiado!' : 'Copiar Código'}</span>
-                  </button>
-                </div>
-                <pre className="bg-slate-950 text-slate-300 p-3.5 rounded-b-xl text-[10px] font-mono overflow-x-auto max-h-48">
-{`function doPost(e) {
-  try {
-    var data = JSON.parse(e.postData.contents);
-    var options = { name: "Club de Leones Quetzaltenango", replyTo: "${DEFAULT_GMAIL_SENDER}" };
-    if (data.htmlBody) options.htmlBody = data.htmlBody;
-    GmailApp.sendEmail(data.email, data.asunto, data.mensajeBienvenida, options);
-    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
-  } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({ error: error.toString() })).setMimeType(ContentService.MimeType.JSON);
-  }
-}`}
-                </pre>
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-blue-950 font-semibold">
+                ℹ️ <strong>Nota importante:</strong> No pegues un script básico solo de correos sobre la URL oficial, porque ese mismo puente procesa la firma HMAC de la pasarela CyberSource / BAC 3DS 2.x. Usa siempre la versión unificada documentada en <code>docs/GOOGLE_APPS_SCRIPT_GMAIL.md</code>.
               </div>
             </div>
 

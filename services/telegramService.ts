@@ -227,6 +227,70 @@ ${(registro as any).esAcompanante ? `<b>Acompañante de:</b> ${(registro as any)
   },
 
   /**
+   * Envía confirmación directa al participante por Telegram si tiene telegramChatId vinculado.
+   */
+  notifyConfirmacionPagoSocio: async (
+    registro: ConvencionRegistro,
+    botToken?: string
+  ): Promise<boolean> => {
+    if (!registro.telegramChatId) return false;
+    const token = botToken || (import.meta as any).env?.VITE_TELEGRAM_BOT_TOKEN || DEFAULT_TELEGRAM_BOT_TOKEN;
+    if (!token) return false;
+
+    const montoTexto = `Q${(registro.montoPagar ?? 0).toLocaleString()}.00`;
+    const mensajeHtml = `
+🎟️ <b>¡TU PAGO ESTÁ CONFIRMADO, ${registro.nombre}!</b> ✅
+
+Tu acreditación oficial para la <b>LXXV Convención Nacional (Quetzaltenango 2027)</b> ha sido aprobada.
+
+<b>Folio:</b> <code>${registro.id}</code>
+<b>Club:</b> ${registro.club}
+<b>Monto Acreditado:</b> ${montoTexto}
+
+👉 Consulta y descarga tu <b>Entrada QR Oficial</b> en cualquier momento aquí:
+https://clubdeleonesquetzaltenango.org/#/convencion
+
+<i>¡Te esperamos en la Ciudad de la Estrella!</i>
+    `.trim();
+
+    return await telegramService.sendMessage(token, String(registro.telegramChatId), mensajeHtml);
+  },
+
+  /**
+   * Envía un corte ejecutivo del estado actual de inscripciones al grupo del comité en Telegram.
+   */
+  notifyCorteDiarioConvencion: async (
+    registros: ConvencionRegistro[],
+    metaAforo: number = 300,
+    botToken?: string,
+    chatId?: string
+  ): Promise<boolean> => {
+    const token = botToken || (import.meta as any).env?.VITE_TELEGRAM_BOT_TOKEN || DEFAULT_TELEGRAM_BOT_TOKEN;
+    const targetChat = chatId || (import.meta as any).env?.VITE_TELEGRAM_CHAT_ID || DEFAULT_TELEGRAM_CHAT_ID;
+    if (!token || !targetChat) return false;
+
+    const pagados = registros.filter(r => (r.estadoPago || '').toLowerCase() === 'pagado');
+    const pendientes = registros.filter(r => (r.estadoPago || '').toLowerCase() !== 'pagado');
+    const recaudado = pagados.reduce((acc, r) => acc + (Number(r.montoPagar) || 0), 0);
+    const porCobrar = pendientes.reduce((acc, r) => acc + (Number(r.montoPagar) || 0), 0);
+    const xela = registros.filter(r => (r.club || '').toLowerCase().includes('quetzaltenango')).length;
+    const porcentajeMeta = metaAforo > 0 ? Math.min(100, Math.round((registros.length / metaAforo) * 100)) : 0;
+
+    const mensajeHtml = `
+📊 <b>CORTE EJECUTIVO — LXXV CONVENCIÓN NACIONAL</b> 🦁
+
+👥 <b>Total Inscritos:</b> ${registros.length} / ${metaAforo} (${porcentajeMeta}% de meta)
+✅ <b>Pagados Confirmados:</b> ${pagados.length} (<b>Q${recaudado.toLocaleString()}.00</b>)
+⏳ <b>Pendientes de Pago:</b> ${pendientes.length} (Q${porCobrar.toLocaleString()}.00 por cobrar)
+🏛️ <b>Socios Club Quetzaltenango:</b> ${xela}
+
+<i>Generado el ${new Date().toLocaleString('es-GT')}</i>
+    `.trim();
+
+    return await telegramService.sendMessage(token, targetChat, mensajeHtml);
+  },
+
+  /**
    * Envía los datos del registro al Webhook de Google Apps Script para el envío automático del correo de confirmación.
    */
   sendGoogleScriptWebhook: async (
