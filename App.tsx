@@ -34,6 +34,7 @@ const EvaluacionCompartida = lazyWithRetry(() => import('./views/EvaluacionCompa
 const ConfirmarInvitacion = lazyWithRetry(() => import('./views/ConfirmarInvitacion'), 'ConfirmarInvitacion');
 const RetencionSocios = lazyWithRetry(() => import('./views/RetencionSocios'), 'RetencionSocios');
 const Convencion = lazyWithRetry(() => import('./views/Convencion'), 'Convencion');
+const PaseConvencion = lazyWithRetry(() => import('./views/PaseConvencion'), 'PaseConvencion');
 const CompletarFichaSocio = lazyWithRetry(() => import('./views/CompletarFichaSocio'), 'CompletarFichaSocio');
 const PublicPagoCuota = lazyWithRetry(() => import('./views/PublicPagoCuota').then(m => ({ default: m.PublicPagoCuota })), 'PublicPagoCuota');
 const RequerimientoPublico = lazyWithRetry(() => import('./views/RequerimientoPublico'), 'RequerimientoPublico');
@@ -229,6 +230,8 @@ const App: React.FC = () => {
               <Route path="/agenda-publica/:id" element={<AgendaPublica />} />
               <Route path="/nevera" element={<NeveraPublica />} />
               <Route path="/censo" element={<CensoSocio />} />
+              <Route path="/pase" element={<PaseConvencion />} />
+              <Route path="/pase/:folio" element={<PaseConvencion />} />
 
               <Route path="/login" element={auth.isAuthenticated ? <Navigate to="/dashboard" /> : <Login onLogin={handleLogin} />} />
 

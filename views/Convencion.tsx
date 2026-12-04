@@ -855,17 +855,7 @@ export default function Convencion() {
       }
 
       setFoundRegistroQr(match);
-      const qrPayload = JSON.stringify({
-        evento: "LXXV Convención Nacional Club de Leones",
-        sede: "Quetzaltenango 2027",
-        folio: match.id,
-        participante: match.nombre,
-        club: match.club,
-        paquete: match.paquete || 'General',
-        monto: match.montoPagar || baseCost,
-        estado: match.estadoPago || 'Pendiente',
-        fecha: match.fechaRegistro
-      });
+      const qrPayload = `https://clubdeleonesquetzaltenango.org/#/pase/${encodeURIComponent(match.id)}`;
 
       const dataUrl = await QRCode.toDataURL(qrPayload, {
         width: 320,
@@ -902,7 +892,7 @@ export default function Convencion() {
       `🎟️ *Folio:* ${foundRegistroQr.id}\n` +
       `✨ *Paquete:* ${foundRegistroQr.paquete || 'Inscripción Base'}\n` +
       `💳 *Estado:* ${foundRegistroQr.estadoPago || 'Pendiente'}\n\n` +
-      `Verifica tu entrada en: https://clubdeleonesquetzaltenango.org/#/convencion`;
+      `🔗 *Abrir Pase Digital QR:* https://clubdeleonesquetzaltenango.org/#/pase/${encodeURIComponent(foundRegistroQr.id)}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 

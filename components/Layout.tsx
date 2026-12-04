@@ -52,7 +52,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
   const location = useLocation();
   const { rolesConfig } = useClubData();
   const isEvaluationView = location.pathname.startsWith('/ficha-evaluacion') || location.pathname === '/evaluacion-compartida';
-  const isConvencionRoute = location.pathname === '/convencion';
+  const isConvencionRoute = location.pathname === '/convencion' || location.pathname.startsWith('/pase');
   const isCensoRoute = location.pathname === '/censo';
   const isHerramientasRoute = location.pathname.startsWith('/herramientas');
   const isProtectedRoute = [
@@ -186,7 +186,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
       )}
 
       {/* Main Premium Navbar */}
-      <nav className={`bg-blue-900/95 backdrop-blur-md text-white shadow-xl ${isConvencionRoute ? 'relative' : 'sticky top-0'} z-50 border-b border-blue-800/40 transition-all duration-300`}>
+      <nav className={`bg-blue-900/95 backdrop-blur-md text-white shadow-xl ${isConvencionRoute ? 'relative' : 'sticky top-0'} z-50 border-b border-blue-800/40 transition-all duration-300 print:hidden`}>
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-20">
             {/* Logo Section */}
@@ -687,7 +687,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
 
       {/* Redes del Club Section */}
       {isPublicRoute && (
-        <section className="bg-gradient-to-r from-blue-900 via-indigo-900 to-blue-950 py-10 text-white border-t border-blue-800/40 relative overflow-hidden">
+        <section className="bg-gradient-to-r from-blue-900 via-indigo-900 to-blue-950 py-10 text-white border-t border-blue-800/40 relative overflow-hidden print:hidden">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(253,224,71,0.05),transparent_40%)]" />
           <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 relative z-10 flex flex-col items-center">
             <h2 className="text-xl sm:text-2xl font-black tracking-tight text-center bg-gradient-to-r from-white via-slate-100 to-yellow-300 bg-clip-text text-transparent mb-6 uppercase tracking-wider">
@@ -735,7 +735,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
       )}
 
       {/* Footer Section */}
-      <footer className="bg-slate-900 text-slate-400 py-16 border-t border-slate-800">
+      <footer className="bg-slate-900 text-slate-400 py-16 border-t border-slate-800 print:hidden">
         <div className={`max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 ${isEvaluationView ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-12`}>
           <div className="space-y-4">
             <h3 className="text-white text-xl font-bold tracking-tight flex items-center space-x-2">

@@ -66,6 +66,8 @@ export const gmailService = {
     const cargo = registro.cargo || 'Socio';
     const folio = registro.id || 'N/A';
     const payUrlDirect = `https://clubdeleonesquetzaltenango.org/#/convencion?pagar=${encodeURIComponent(folio)}`;
+    const passUrl = `https://clubdeleonesquetzaltenango.org/#/pase/${encodeURIComponent(folio)}`;
+    const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&color=0c1a38&bgcolor=ffffff&data=${encodeURIComponent(passUrl)}`;
 
     const interpolateVars = (text: string): string =>
       text
@@ -73,7 +75,8 @@ export const gmailService = {
         .replace(/\{folio\}/gi, folio)
         .replace(/\{club\}/gi, club)
         .replace(/\{monto\}/gi, montoStr)
-        .replace(/\{link_pago\}/gi, payUrlDirect);
+        .replace(/\{link_pago\}/gi, payUrlDirect)
+        .replace(/\{link_pase\}/gi, passUrl);
 
     if (extra?.useCustomBodyAsFull && extra?.customBody?.trim()) {
       const asuntoCustom = extra.customSubject?.trim()
@@ -120,9 +123,9 @@ DETALLES DE TU ACREDITACIÓN OFICIAL:
 • Monto Pagado: ${montoStr}
 • Estado: ACREDITADO / PAGADO OFICIAL
 
-TU ENTRADA QR OFICIAL:
-Puedes consultar, descargar y guardar tu Entrada QR oficial para el acceso a todas las sesiones y eventos aquí:
-👉 ${webUrl} (Haz clic en "¿Ya te registraste? Encuentra tu Entrada QR Oficial" e ingresa tu correo ${registro.email} o folio ${folio})
+TU ENTRADA QR OFICIAL (ACCESO DIRECTO SIN FORMULARIOS):
+Abre tu Pase Digital Oficial para verlo en alta definición, guardarlo en tu galería (para uso sin internet) o imprimirlo:
+👉 ${passUrl}
 
 CANAL DE TELEGRAM OFICIAL:
 Únete a nuestro bot de Telegram para recibir alertas en tiempo real, mapas de sedes y agenda:
@@ -164,10 +167,28 @@ Correo: ${DEFAULT_GMAIL_SENDER}
       </table>
     </div>
 
-    <div style="text-align: center; margin: 26px 0;">
-      <a href="${webUrl}" style="background: #1e3a8a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: 800; font-size: 13px; display: inline-block; box-shadow: 0 4px 10px rgba(30, 58, 138, 0.2);">
-        🎟️ Ver y Descargar Mi Entrada QR Oficial
+    <div style="text-align: center; margin: 24px 0 18px 0;">
+      <a href="${passUrl}" style="background: #1e3a8a; color: #ffffff; text-decoration: none; padding: 14px 26px; border-radius: 12px; font-weight: 800; font-size: 14px; display: inline-block; box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25);">
+        🎟️ Abrir Mi Pase Digital Oficial
       </a>
+      <p style="font-size: 11px; color: #64748b; margin: 8px 0 0 0;">
+        Abre tu tarjeta interactiva para guardarla en galería (PNG), imprimirla o compartirla.
+      </p>
+    </div>
+
+    <div style="background-color: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 14px; padding: 18px; margin: 18px 0; text-align: center;">
+      <p style="margin: 0 0 10px 0; font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.8px;">
+        Respaldo QR Directo (Útil sin internet o impreso)
+      </p>
+      <a href="${passUrl}" style="display: inline-block; text-decoration: none;">
+        <img src="${qrImageUrl}" alt="Código QR Oficial ${folio}" width="180" height="180" style="display: block; margin: 0 auto; border-radius: 10px; border: 1px solid #e2e8f0; padding: 6px; background: #ffffff;" />
+      </a>
+      <p style="margin: 10px 0 0 0; font-size: 12px; font-family: monospace; font-weight: 800; color: #0f172a;">
+        FOLIO: ${folio}
+      </p>
+      <p style="margin: 4px 0 0 0; font-size: 11px; color: #64748b;">
+        Presenta este código en el módulo de acreditación al llegar al evento.
+      </p>
     </div>
 
     <div style="background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; border-radius: 8px; margin-top: 20px; font-size: 12px; color: #1e40af;">
@@ -382,8 +403,8 @@ CÓMO COMPLETAR TU PAGO (SIN VOLVER A LLENAR EL FORMULARIO):
    - A nombre de: Club de Leones Quetzaltenango
    (Envía tu boleta indicando tu folio ${folio} para confirmar tu Entrada QR).
 
-CONSULTA TU ENTRADA QR:
-👉 ${webUrl} (Opción: "Encuentra tu Entrada QR Oficial")
+CONSULTA TU PASE DIGITAL QR (ACCESO DIRECTO):
+👉 ${passUrl}
 
 COMUNIDAD EN TELEGRAM:
 Te invitamos a sumarte a nuestro canal en Telegram para recibir alertas en vivo:
@@ -434,8 +455,8 @@ Correo Oficial: ${DEFAULT_GMAIL_SENDER}
     </div>
 
     <div style="text-align: center; margin: 18px 0;">
-      <a href="${webUrl}" style="background: #1e3a8a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 10px; font-weight: 700; font-size: 12px; display: inline-block;">
-        Ver Mi Entrada QR Oficial
+      <a href="${passUrl}" style="background: #1e3a8a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 10px; font-weight: 700; font-size: 12px; display: inline-block;">
+        🎟️ Ver Mi Pase Digital QR Oficial
       </a>
     </div>
 

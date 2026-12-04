@@ -524,17 +524,7 @@ O mediante depósito/transferencia a BAC Credomatic Cuenta Monetaria 908326358 a
     setQrModalRegistro(reg);
     setIsCopiedQr(false);
     try {
-      const qrPayload = JSON.stringify({
-        evento: "LXXV Convención Nacional Club de Leones",
-        sede: "Quetzaltenango 2027",
-        folio: reg.id,
-        participante: reg.nombre,
-        club: reg.club,
-        paquete: reg.paquete || 'General',
-        monto: reg.montoPagar || 0,
-        estado: reg.estadoPago || 'Pendiente',
-        fecha: reg.fechaRegistro
-      });
+      const qrPayload = `https://clubdeleonesquetzaltenango.org/#/pase/${encodeURIComponent(reg.id)}`;
       const dataUrl = await QRCode.toDataURL(qrPayload, {
         width: 320,
         margin: 2,
@@ -558,7 +548,8 @@ Club: ${qrModalRegistro.club} (${qrModalRegistro.cargo} • ${qrModalRegistro.di
 Paquete: ${qrModalRegistro.paquete || 'General'}
 Total: Q.${(qrModalRegistro.montoPagar || 0).toLocaleString()}.00
 Estado: ${qrModalRegistro.estadoPago || 'Pendiente'}
-Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString('es-GT')}`;
+Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString('es-GT')}
+Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURIComponent(qrModalRegistro.id)}`;
     navigator.clipboard.writeText(text);
     setIsCopiedQr(true);
     setTimeout(() => setIsCopiedQr(false), 2500);
@@ -3037,7 +3028,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                         </p>
                         <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
                           <span className="font-bold">Variables:</span>
-                          {['{nombre}', '{folio}', '{club}', '{monto}', '{link_pago}'].map(v => (
+                          {['{nombre}', '{folio}', '{club}', '{monto}', '{link_pago}', '{link_pase}'].map(v => (
                             <code key={v} className="bg-slate-100 text-blue-900 px-1.5 py-0.5 rounded font-mono font-bold">
                               {v}
                             </code>
