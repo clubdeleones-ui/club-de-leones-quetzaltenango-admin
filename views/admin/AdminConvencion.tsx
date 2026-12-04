@@ -3563,7 +3563,7 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                         const targetList = broadcastSelectedIds.length > 0
                           ? registros.filter(r => broadcastSelectedIds.includes(r.id))
                           : broadcastFilteredRegistros.filter(r => r.email && r.email.includes('@'));
-                        const alreadySentCount = targetList.filter(r => hasSentType(r, broadcastTemplateTipo)).length;
+                        const alreadySentCount = targetList.filter(r => getNotificacionesDetalle(r).hasSent(broadcastTemplateTipo)).length;
                         if (alreadySentCount === 0) return null;
                         return (
                           <div className="inline-flex items-center space-x-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
