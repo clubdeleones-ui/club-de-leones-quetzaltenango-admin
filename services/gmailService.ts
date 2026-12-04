@@ -50,7 +50,7 @@ export const gmailService = {
   generateTemplate: (
     tipo: TipoCorreoConvencion, 
     registro: ConvencionRegistro, 
-    extra?: { customSubject?: string; customBody?: string; customWelcomeText?: string }
+    extra?: { customSubject?: string; customBody?: string; customWelcomeText?: string; useCustomBodyAsFull?: boolean }
   ): EmailTemplateData => {
     const webUrl = 'https://clubdeleonesquetzaltenango.org/#/convencion';
     const botUrl = 'https://t.me/ConvencionLeonesbot';
@@ -65,9 +65,46 @@ export const gmailService = {
     const club = registro.club || 'Club de Leones';
     const cargo = registro.cargo || 'Socio';
     const folio = registro.id || 'N/A';
+    const payUrlDirect = `https://clubdeleonesquetzaltenango.org/#/convencion?pagar=${encodeURIComponent(folio)}`;
+
+    const interpolateVars = (text: string): string =>
+      text
+        .replace(/\{nombre\}/gi, nombre)
+        .replace(/\{folio\}/gi, folio)
+        .replace(/\{club\}/gi, club)
+        .replace(/\{monto\}/gi, montoStr)
+        .replace(/\{link_pago\}/gi, payUrlDirect);
+
+    if (extra?.useCustomBodyAsFull && extra?.customBody?.trim()) {
+      const asuntoCustom = extra.customSubject?.trim()
+        ? interpolateVars(extra.customSubject.trim())
+        : `Comunicado Oficial LXXV Convención - ${nombre}`;
+      const cuerpoTextoCustom = interpolateVars(extra.customBody);
+      const htmlSafeBody = cuerpoTextoCustom
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      const cuerpoHtmlCustom = `
+<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+  <div style="background: linear-gradient(135deg, #1e3a8a, #0f172a); padding: 24px; text-align: center; color: #ffffff;">
+    <h2 style="color: #fbbf24; margin: 0; font-size: 18px; font-weight: 900;">LXXV CONVENCIÓN NACIONAL</h2>
+    <p style="color: #93c5fd; margin: 4px 0 0 0; font-size: 12px;">Club de Leones Quetzaltenango • Folio ${folio}</p>
+  </div>
+  <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+    <div style="white-space: pre-wrap; color: #334155;">${htmlSafeBody}</div>
+    <p style="font-size: 12px; color: #94a3b8; border-top: 1px solid #f1f5f9; padding-top: 16px; margin-top: 24px;">
+      Club de Leones Quetzaltenango • ${DEFAULT_GMAIL_SENDER}
+    </p>
+  </div>
+</div>
+      `.trim();
+      return { asunto: asuntoCustom, cuerpoTexto: cuerpoTextoCustom, cuerpoHtml: cuerpoHtmlCustom };
+    }
 
     if (tipo === 'pago_confirmado') {
-      const asunto = `🎟️ ¡Pago Confirmado y Entrada QR Oficial! - LXXV Convención Nacional Club de Leones (Folio: ${folio})`;
+      const asunto = extra?.customSubject?.trim()
+        ? interpolateVars(extra.customSubject.trim())
+        : `🎟️ ¡Pago Confirmado y Entrada QR Oficial! - LXXV Convención Nacional Club de Leones (Folio: ${folio})`;
       const cuerpoTexto = `
 ¡Estimado(a) ${nombre}!
 
@@ -150,7 +187,9 @@ Correo: ${DEFAULT_GMAIL_SENDER}
 
     if (tipo === 'recordatorio_pago') {
       const payUrl = `https://clubdeleonesquetzaltenango.org/#/convencion?pagar=${encodeURIComponent(folio)}`;
-      const asunto = `⏳ Recordatorio: Completa tu Pago para la LXXV Convención Nacional (Folio: ${folio})`;
+      const asunto = extra?.customSubject?.trim()
+        ? interpolateVars(extra.customSubject.trim())
+        : `⏳ Recordatorio: Completa tu Pago para la LXXV Convención Nacional (Folio: ${folio})`;
       const cuerpoTexto = `
 ¡Estimado(a) ${nombre}!
 
@@ -225,7 +264,9 @@ Correo: ${DEFAULT_GMAIL_SENDER}
     }
 
     if (tipo === 'info_sedes_hospedaje') {
-      const asunto = `🏨 Guía de Sedes, Hospedaje y Clima - LXXV Convención Nacional Quetzaltenango`;
+      const asunto = extra?.customSubject?.trim()
+        ? interpolateVars(extra.customSubject.trim())
+        : `🏨 Guía de Sedes, Hospedaje y Clima - LXXV Convención Nacional Quetzaltenango`;
       const cuerpoTexto = `
 ¡Estimado(a) Compañero(a) León ${nombre}!
 
@@ -284,8 +325,12 @@ Club de Leones Quetzaltenango
     }
 
     if (tipo === 'personalizado') {
-      const asunto = extra?.customSubject || `Aviso Oficial Convención Leones - ${nombre}`;
-      const cuerpoTexto = extra?.customBody || `Estimado(a) ${nombre},\n\nNos comunicamos del Club de Leones de Quetzaltenango.`;
+      const asunto = extra?.customSubject?.trim()
+        ? interpolateVars(extra.customSubject.trim())
+        : `Aviso Oficial Convención Leones - ${nombre}`;
+      const cuerpoTexto = extra?.customBody
+        ? interpolateVars(extra.customBody)
+        : `Estimado(a) ${nombre},\n\nNos comunicamos del Club de Leones de Quetzaltenango.`;
       const cuerpoHtml = `
 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
   <div style="background: linear-gradient(135deg, #1e3a8a, #0f172a); padding: 24px; text-align: center; color: #ffffff;">
@@ -308,7 +353,9 @@ Club de Leones Quetzaltenango
     const defaultWelcome = extra?.customWelcomeText || 
       "¡Bienvenido, Compañero León! Tu pre-inscripción a la Convención ha sido registrada con éxito. A partir de este momento recibirás información oportuna de primera mano sobre los avances, actividades y beneficios tempranos por tu confirmación.";
 
-    const asunto = `🦁 Confirmación de Pre-Inscripción: LXXV Convención Nacional (Folio: ${folio})`;
+    const asunto = extra?.customSubject?.trim()
+      ? interpolateVars(extra.customSubject.trim())
+      : `🦁 Confirmación de Pre-Inscripción: LXXV Convención Nacional (Folio: ${folio})`;
     const cuerpoTexto = `
 ¡Estimado(a) ${nombre}!
 
@@ -543,7 +590,8 @@ Correo Oficial: ${DEFAULT_GMAIL_SENDER}
     mensajeBody: string, 
     customScriptUrl?: string,
     tipo: TipoCorreoConvencion = 'personalizado',
-    onProgress?: (event: BroadcastProgressEvent) => void
+    onProgress?: (event: BroadcastProgressEvent) => void,
+    useCustomBodyAsFull: boolean = false
   ): Promise<BroadcastResult> => {
     const scriptUrl = (customScriptUrl || '').trim() || 
       (import.meta as any).env?.VITE_GOOGLE_SCRIPT_URL || 
@@ -581,13 +629,13 @@ Correo Oficial: ${DEFAULT_GMAIL_SENDER}
       try {
         const template = gmailService.generateTemplate(tipo, reg, {
           customSubject: asunto,
-          customBody: mensajeBody
+          customBody: mensajeBody,
+          useCustomBodyAsFull
         });
 
-        await fetch(scriptUrl, {
+        const res = await fetch(scriptUrl, {
           method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action: 'broadcast_email',
             tipo: tipo,
@@ -604,8 +652,22 @@ Correo Oficial: ${DEFAULT_GMAIL_SENDER}
           })
         });
 
-        result.enviados++;
-        result.idsEnviados.push(reg.id);
+        let ok = res.ok;
+        try {
+          const json = await res.json();
+          if (json && (json.status === 'error' || json.success === false)) {
+            ok = false;
+          }
+        } catch {
+          // Si la respuesta es opaca o texto plano pero HTTP OK, se considera enviada
+        }
+
+        if (ok) {
+          result.enviados++;
+          result.idsEnviados.push(reg.id);
+        } else {
+          result.fallidos++;
+        }
 
         // Retardo controlado de cortesía (200ms) para respetar rate limits de Google Apps Script y evitar flagging
         if (index < validDestinatarios.length - 1) {

@@ -176,6 +176,8 @@ export function AdminConvencion() {
   const [broadcastTemplateTipo, setBroadcastTemplateTipo] = useState<TipoCorreoConvencion>('recordatorio_pago');
   const [broadcastSubject, setBroadcastSubject] = useState('⏳ Recordatorio: Completa tu Pago para la LXXV Convención Nacional');
   const [broadcastBody, setBroadcastBody] = useState('');
+  const [isBroadcastBodyCustomized, setIsBroadcastBodyCustomized] = useState(false);
+  const [isSendingTestBroadcast, setIsSendingTestBroadcast] = useState(false);
   const [broadcastTelegramMsg, setBroadcastTelegramMsg] = useState('');
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [channelFilter, setChannelFilter] = useState<'todos' | 'telegram_activo' | 'telegram_pendiente' | 'email' | 'pagados' | 'pendientes' | 'falta_recordatorio' | 'falta_confirmacion' | 'club_xela'>('todos');
@@ -1393,6 +1395,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
 
   const handleSelectBroadcastTemplate = (tipo: TipoCorreoConvencion) => {
     setBroadcastTemplateTipo(tipo);
+    setIsBroadcastBodyCustomized(false);
     const sampleReg: ConvencionRegistro = {
       id: 'FOLIO-OFICIAL',
       nombre: 'Estimado(a) Compañero(a) León',
@@ -1418,6 +1421,52 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
       setBroadcastRecipientFilter('sin_notificar');
     } else {
       setBroadcastRecipientFilter('todos');
+    }
+  };
+
+  useEffect(() => {
+    if (!broadcastBody) {
+      handleSelectBroadcastTemplate('recordatorio_pago');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSendTestBroadcastEmail = async () => {
+    setIsSendingTestBroadcast(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const sampleReg: ConvencionRegistro = {
+        id: 'PRUEBA-XELA',
+        nombre: 'León de Prueba (Vista Admin)',
+        email: DEFAULT_GMAIL_SENDER,
+        telefono: '55555555',
+        club: 'Quetzaltenango',
+        cargo: 'Socio Activo',
+        distrito: 'Distrito D-3',
+        montoPagar: 550,
+        descuentoAplicado: 100,
+        estadoPago: broadcastTemplateTipo === 'pago_confirmado' ? 'Pagado' : 'Pendiente',
+        fechaRegistro: new Date().toISOString()
+      };
+      const result = await gmailService.sendMassBroadcast(
+        [sampleReg],
+        `[PRUEBA] ${broadcastSubject}`,
+        broadcastBody,
+        config.googleScriptUrl,
+        broadcastTemplateTipo,
+        undefined,
+        isBroadcastBodyCustomized
+      );
+      if (result.enviados > 0) {
+        setSuccessMsg(`✅ Correo de prueba enviado exitosamente a ${DEFAULT_GMAIL_SENDER}. Revisa tu bandeja de entrada.`);
+      } else {
+        setErrorMsg(`No se pudo enviar el correo de prueba a ${DEFAULT_GMAIL_SENDER}. Verifica el Webhook de Google Apps Script.`);
+      }
+    } catch {
+      setErrorMsg('Error al enviar el correo de prueba.');
+    } finally {
+      setIsSendingTestBroadcast(false);
     }
   };
 
@@ -1536,7 +1585,8 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
         broadcastTemplateTipo,
         (progress) => {
           setBroadcastProgress(progress);
-        }
+        },
+        isBroadcastBodyCustomized
       );
 
       // Registrar historial de envíos en Firestore de forma atómica
@@ -1590,9 +1640,24 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
       setIsBroadcasting(true);
       setErrorMsg('');
       setSuccessMsg('');
+      setBroadcastProgress({
+        current: 0,
+        total: dmTargets.length,
+        email: 'Telegram DM',
+        nombre: '',
+        porcentaje: 0
+      });
       try {
         const sentIds: string[] = [];
-        for (const r of dmTargets) {
+        for (let idx = 0; idx < dmTargets.length; idx++) {
+          const r = dmTargets[idx];
+          setBroadcastProgress({
+            current: idx + 1,
+            total: dmTargets.length,
+            email: `Chat ${r.telegramChatId}`,
+            nombre: r.nombre,
+            porcentaje: Math.round(((idx + 1) / dmTargets.length) * 100)
+          });
           const personalized = `🦁 <b>Hola, ${r.nombre}</b>\n\n${broadcastTelegramMsg}\n\n<i>Folio: ${r.id} • LXXV Convención Nacional</i>`;
           const ok = await telegramService.sendMessage(
             config.telegramBotToken || undefined,
@@ -1618,6 +1683,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
         setErrorMsg('Error enviando mensajes directos por Telegram.');
       } finally {
         setIsBroadcasting(false);
+        setBroadcastProgress(null);
       }
       return;
     }
@@ -2723,14 +2789,26 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                         Elige una plantilla prediseñada para adaptar el comunicado automáticamente con los datos y enlace QR de cada socio.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowBroadcastTemplatePreview(!showBroadcastTemplatePreview)}
-                      className="text-xs font-bold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-1.5 rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer self-start sm:self-auto"
-                    >
-                      <Eye size={14} />
-                      <span>{showBroadcastTemplatePreview ? 'Ocultar Vista Previa' : 'Ver Diseño Oficial'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={handleSendTestBroadcastEmail}
+                        disabled={isSendingTestBroadcast}
+                        className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-1.5 rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                        title={`Enviar una prueba con esta plantilla a ${DEFAULT_GMAIL_SENDER}`}
+                      >
+                        {isSendingTestBroadcast ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                        <span>{isSendingTestBroadcast ? 'Enviando Prueba...' : 'Enviar Prueba a mi Correo'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBroadcastTemplatePreview(!showBroadcastTemplatePreview)}
+                        className="text-xs font-bold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-1.5 rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer"
+                      >
+                        <Eye size={14} />
+                        <span>{showBroadcastTemplatePreview ? 'Ocultar Vista Previa' : 'Ver Diseño Oficial'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Botones de Plantillas */}
@@ -2753,7 +2831,7 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                         </div>
                         <h5 className="text-xs font-extrabold text-slate-900">Recordatorio de Pago</h5>
                         <p className="text-[11px] text-slate-500 mt-1 leading-snug">
-                          Cuentas de Banrural, Industrial, G&T y pago en línea.
+                          Cuenta oficial BAC Credomatic (908326358) y pago en línea directo.
                         </p>
                       </div>
                       <span className="text-[10px] font-bold text-amber-800 mt-3 block">
@@ -2867,32 +2945,44 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                   </div>
 
                   {/* Vista Previa Expandible */}
-                  {showBroadcastTemplatePreview && (
-                    <div className="mt-4 p-5 bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-mono font-bold text-yellow-400">
-                          Diseño HTML Oficial Lions (Vista Previa Maqueta)
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          Se reemplazará con los datos de cada socio al enviar
-                        </span>
+                  {showBroadcastTemplatePreview && (() => {
+                    const previewSample: ConvencionRegistro = {
+                      id: 'CONV-DEMO',
+                      nombre: 'León Ejemplo Quetzaltenango',
+                      email: DEFAULT_GMAIL_SENDER,
+                      telefono: '55555555',
+                      club: 'Quetzaltenango',
+                      cargo: 'Socio Activo',
+                      distrito: 'Distrito D-3',
+                      montoPagar: 550,
+                      descuentoAplicado: 100,
+                      estadoPago: broadcastTemplateTipo === 'pago_confirmado' ? 'Pagado' : 'Pendiente',
+                      fechaRegistro: new Date().toISOString()
+                    };
+                    const previewTmpl = gmailService.generateTemplate(broadcastTemplateTipo, previewSample, {
+                      customSubject: broadcastSubject,
+                      customBody: broadcastBody,
+                      useCustomBodyAsFull: isBroadcastBodyCustomized
+                    });
+                    return (
+                      <div className="mt-4 p-5 bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-mono font-bold text-yellow-400">
+                            Diseño HTML Oficial Lions (Vista Previa Real)
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            Asunto: <strong className="text-white">{previewTmpl.asunto}</strong>
+                          </span>
+                        </div>
+                        <iframe
+                          title="Vista Previa HTML Oficial"
+                          srcDoc={previewTmpl.cuerpoHtml}
+                          sandbox="allow-same-origin"
+                          className="w-full h-96 bg-white rounded-xl border border-slate-200"
+                        />
                       </div>
-                      <div className="bg-white text-slate-900 p-4 rounded-xl text-xs space-y-2 border border-slate-200 max-h-72 overflow-y-auto font-sans leading-relaxed">
-                        <div className="bg-blue-900 text-white p-3 rounded-lg text-center font-bold">
-                          LXXV CONVENCIÓN NACIONAL • QUETZALTENANGO 2027
-                        </div>
-                        <div className="font-semibold text-slate-800">
-                          Asunto: {broadcastSubject}
-                        </div>
-                        <div className="p-3 bg-slate-50 rounded border border-slate-100 whitespace-pre-wrap text-slate-700 font-mono text-[11px]">
-                          {broadcastBody}
-                        </div>
-                        <div className="text-[10px] text-slate-400 text-center pt-2 border-t border-slate-100">
-                          Club de Leones Quetzaltenango • Donde la Amistad se Vuelve Servicio
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Edición de Asunto y Mensaje */}
                   <div className="pt-2 space-y-4">
@@ -2913,7 +3003,14 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-bold text-slate-700">Cuerpo del Mensaje</label>
+                        <div className="flex items-center space-x-2">
+                          <label className="block text-xs font-bold text-slate-700">Cuerpo del Mensaje</label>
+                          {isBroadcastBodyCustomized && (
+                            <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                              Texto Personalizado Activo
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleSelectBroadcastTemplate(broadcastTemplateTipo)}
@@ -2927,13 +3024,26 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                         required
                         rows={5}
                         value={broadcastBody}
-                        onChange={e => setBroadcastBody(e.target.value)}
+                        onChange={e => {
+                          setBroadcastBody(e.target.value);
+                          setIsBroadcastBodyCustomized(true);
+                        }}
                         placeholder="Contenido del mensaje..."
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs font-medium outline-none focus:ring-2 focus:ring-blue-900/10 text-slate-800 leading-relaxed font-sans"
                       />
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        * Cada correo se enviará personalizado con el nombre, club y folio del participante mediante el Webhook de Google Apps Script ({DEFAULT_GMAIL_SENDER}).
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                        <p className="text-[10px] text-slate-400">
+                          * Cada correo se enviará personalizado mediante Google Apps Script ({DEFAULT_GMAIL_SENDER}).
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+                          <span className="font-bold">Variables:</span>
+                          {['{nombre}', '{folio}', '{club}', '{monto}', '{link_pago}'].map(v => (
+                            <code key={v} className="bg-slate-100 text-blue-900 px-1.5 py-0.5 rounded font-mono font-bold">
+                              {v}
+                            </code>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3380,6 +3490,14 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
 
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-550">
                                   <span>🦁 {reg.club} ({reg.cargo})</span>
+                                  <span className="font-bold text-slate-700">
+                                    Q.{(reg.montoPagar ?? 650).toLocaleString()}
+                                  </span>
+                                  {(reg.descuentoAplicado ?? 0) > 0 && (
+                                    <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                      -Q{reg.descuentoAplicado} Club Xela
+                                    </span>
+                                  )}
                                   <span className={hasEmail ? "text-slate-600" : "text-red-500 font-bold"}>
                                     ✉️ {reg.email || 'Sin correo'}
                                   </span>
@@ -3445,9 +3563,26 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
 
                   {/* Paso 3: Botón de Envío */}
                   <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="text-xs text-slate-500">
-                      Plantilla activa: <strong className="text-slate-800">{broadcastTemplateTipo}</strong>
-                      {deduplicateEmails && <span className="ml-2 text-emerald-600 font-bold">• Deduplicación activa</span>}
+                    <div className="text-xs text-slate-500 space-y-1">
+                      <div>
+                        Plantilla activa: <strong className="text-slate-800">{broadcastTemplateTipo}</strong>
+                        {deduplicateEmails && <span className="ml-2 text-emerald-600 font-bold">• Deduplicación activa</span>}
+                      </div>
+                      {(() => {
+                        const targetList = broadcastSelectedIds.length > 0
+                          ? registros.filter(r => broadcastSelectedIds.includes(r.id))
+                          : broadcastFilteredRegistros.filter(r => r.email && r.email.includes('@'));
+                        const alreadySentCount = targetList.filter(r => hasSentType(r, broadcastTemplateTipo)).length;
+                        if (alreadySentCount === 0) return null;
+                        return (
+                          <div className="inline-flex items-center space-x-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                            <AlertCircle size={13} className="text-amber-600 shrink-0" />
+                            <span>
+                              Atención: {alreadySentCount} de {targetList.length} destinatarios ya recibieron &ldquo;{broadcastTemplateTipo}&rdquo; anteriormente.
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <button
@@ -3578,6 +3713,21 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                     />
                   </div>
 
+                  {isBroadcasting && broadcastProgress && telegramBroadcastMode === 'dm' && (
+                    <div className="bg-white border border-sky-200 rounded-2xl p-4 space-y-2 shadow-xs">
+                      <div className="flex items-center justify-between text-xs font-bold text-sky-900">
+                        <span>Enviando DM {broadcastProgress.current} de {broadcastProgress.total}: {broadcastProgress.nombre}</span>
+                        <span>{broadcastProgress.porcentaje}%</span>
+                      </div>
+                      <div className="w-full h-2.5 bg-sky-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-sky-600 transition-all duration-300"
+                          style={{ width: `${broadcastProgress.porcentaje}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="pt-2">
                     <button
                       type="submit"
@@ -3587,7 +3737,11 @@ Fecha de Registro: ${new Date(qrModalRegistro.fechaRegistro).toLocaleDateString(
                       {isBroadcasting ? (
                         <>
                           <Loader2 className="animate-spin" size={16} />
-                          <span>Publicando en Telegram...</span>
+                          <span>
+                            {telegramBroadcastMode === 'dm' && broadcastProgress
+                              ? `Enviando DM (${broadcastProgress.current}/${broadcastProgress.total})...`
+                              : 'Publicando en Telegram...'}
+                          </span>
                         </>
                       ) : (
                         <>
