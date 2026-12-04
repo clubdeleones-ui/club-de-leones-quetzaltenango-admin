@@ -176,7 +176,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50/50">
+    <div className="min-h-screen flex flex-col bg-slate-50/50 print:min-h-0 print:block print:bg-white">
       {/* Offline Status Bar */}
       {!isOnline && (
         <div className="bg-amber-500 text-blue-955 text-xs font-black px-4 py-2 text-center flex items-center justify-center space-x-2 shadow-md animate-in slide-in-from-top duration-300">
@@ -681,7 +681,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
       </nav>
 
       {/* Main Content Area */}
-      <main className={`flex-grow w-full ${isConvencionRoute || isCensoRoute || isHerramientasRoute ? 'max-w-none px-0 py-0' : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 md:py-10'}`}>
+      <main className={`flex-grow w-full print:flex-none ${isConvencionRoute || isCensoRoute || isHerramientasRoute ? 'max-w-none px-0 py-0' : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 md:py-10'}`}>
         {children}
       </main>
 

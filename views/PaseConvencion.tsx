@@ -304,14 +304,32 @@ const PaseConvencion: React.FC = () => {
   const isPaid = registro?.estadoPago === 'Pagado';
 
   return (
-    <div className="min-h-[calc(100vh-5rem)] w-full bg-[#060f24] text-white relative overflow-hidden py-6 sm:py-10 px-3 sm:px-6 print:bg-white print:text-black print:py-0 print:px-0">
+    <div className="min-h-[calc(100vh-5rem)] w-full bg-[#060f24] text-white relative overflow-hidden py-6 sm:py-10 px-3 sm:px-6 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:text-black print:py-0 print:px-0">
+      <style>{`
+        @media print {
+          @page {
+            margin: 10mm;
+            size: auto;
+          }
+          html, body, #root {
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+        }
+      `}</style>
       {/* Ambient Background Glow (oculto al imprimir) */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden print:hidden">
         <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[560px] h-[340px] rounded-full bg-blue-600/20 blur-[120px]" />
         <div className="absolute bottom-0 right-0 w-[360px] h-[360px] rounded-full bg-amber-500/10 blur-[120px]" />
       </div>
 
-      <div className="relative z-10 max-w-lg mx-auto space-y-5">
+      <div className="relative z-10 max-w-lg mx-auto space-y-5 print:space-y-0">
         {/* Barra Superior de Navegación */}
         <div className="flex items-center justify-between gap-3 print:hidden">
           <Link
@@ -404,7 +422,7 @@ const PaseConvencion: React.FC = () => {
         {/* TARJETA BOARDING PASS OFICIAL */}
         {!loading && registro && (
           <>
-            <div className="bg-white text-slate-900 rounded-[28px] shadow-[0_24px_60px_rgba(0,0,0,0.45)] overflow-hidden border border-white/10 print:shadow-none print:border-slate-300">
+            <div className="bg-white text-slate-900 rounded-[28px] shadow-[0_24px_60px_rgba(0,0,0,0.45)] overflow-hidden border border-white/10 print:shadow-none print:border-slate-300 print:break-inside-avoid">
               {/* Franja Dorada Superior */}
               <div className="h-2 w-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500" />
 
