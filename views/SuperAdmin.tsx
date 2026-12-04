@@ -176,7 +176,7 @@ const CATEGORIAS_MODULOS = [
       { id: 'nevera_admin', label: 'Control de Nevera / Bar', icon: Refrigerator },
       { id: 'parqueo', label: 'Gestión de Parqueo', icon: Car },
       { id: 'donaciones', label: 'Donaciones Recibidas', icon: Gift },
-      { id: 'presupuestos', label: 'Presupuestos y Cuentas Banrural', icon: DollarSign }
+      { id: 'presupuestos', label: 'Presupuestos y Cuentas', icon: DollarSign }
     ]
   },
   {
@@ -4844,28 +4844,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
           <div className="lg:hidden flex items-center justify-between bg-white border border-slate-200/80 p-4 rounded-[2rem] mb-6 shadow-sm">
             <div className="flex items-center space-x-3">
               {(() => {
-                const currentTab = [
-                  { id: 'resumen', label: 'Resumen General', icon: TrendingUp },
-                  { id: 'asignacion_funciones', label: 'Control de Contraseñas y Funciones', icon: Settings },
-                  { id: 'socios', label: 'Gestión de Socios', icon: Users },
-                  { id: 'calendario', label: 'Actividades', icon: Calendar },
-                  { id: 'cuotas', label: 'Control de Cuotas', icon: CreditCard },
-                  { id: 'actas', label: 'Libro de Actas', icon: FileText },
-                  { id: 'donaciones', label: 'Donaciones Recibidas', icon: Gift },
-                  { id: 'beneficios', label: 'Beneficios a Socios', icon: Award },
-                  { id: 'parqueo', label: 'Gestión de Parqueo', icon: Car },
-                  { id: 'presupuestos', label: 'Presupuestos', icon: DollarSign },
-                  { id: 'comisiones', label: 'Gestión de Comisiones', icon: Briefcase },
-                  { id: 'minutas', label: 'Minutas de Comisiones', icon: FileText },
-                  { id: 'afiliacion', label: 'Propuestas de Socios', icon: UserCheck },
-                  { id: 'inventario', label: 'Inventario', icon: Archive },
-                  { id: 'galeria_admin', label: 'Gestión de Galería', icon: Camera },
-                  { id: 'linea_tiempo_admin', label: 'Línea de Tiempo', icon: Clock },
-                  { id: 'agenda_contactos', label: 'Agenda de Contactos', icon: BookUser },
-                  { id: 'presidencia', label: 'Gestión de Solicitudes', icon: Layers },
-                  { id: 'agendas_reunion', label: 'Agendas de Reunión', icon: FileText },
-                  { id: 'ranking_lionistico', label: 'Ranking Lionístico', icon: Trophy }
-                ].find(t => t.id === activeTab);
+                const currentTab = CATEGORIAS_MODULOS.flatMap(g => g.items).find(t => t.id === activeTab);
                 if (currentTab) {
                   const Icon = currentTab.icon;
                   return (
@@ -4877,28 +4856,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 return null;
               })()}
               <span className="font-extrabold text-slate-800 text-xs">
-                {[
-                  { id: 'resumen', label: 'Resumen General' },
-                  { id: 'asignacion_funciones', label: 'Control de Contraseñas y Funciones' },
-                  { id: 'socios', label: 'Gestión de Socios' },
-                  { id: 'calendario', label: 'Actividades' },
-                  { id: 'cuotas', label: 'Control de Cuotas' },
-                  { id: 'actas', label: 'Libro de Actas' },
-                  { id: 'donaciones', label: 'Donaciones Recibidas' },
-                  { id: 'beneficios', label: 'Beneficios a Socios' },
-                  { id: 'parqueo', label: 'Gestión de Parqueo' },
-                  { id: 'presupuestos', label: 'Presupuestos' },
-                  { id: 'comisiones', label: 'Gestión de Comisiones' },
-                  { id: 'minutas', label: 'Minutas de Comisiones' },
-                  { id: 'afiliacion', label: 'Propuestas de Socios' },
-                  { id: 'inventario', label: 'Inventario' },
-                  { id: 'galeria_admin', label: 'Gestión de Galería' },
-                  { id: 'linea_tiempo_admin', label: 'Línea de Tiempo' },
-                  { id: 'agenda_contactos', label: 'Agenda de Contactos' },
-                  { id: 'presidencia', label: 'Gestión de Solicitudes' },
-                  { id: 'agendas_reunion', label: 'Agendas de Reunión' },
-                  { id: 'ranking_lionistico', label: 'Ranking Lionístico' }
-                ].find(t => t.id === activeTab)?.label}
+                {CATEGORIAS_MODULOS.flatMap(g => g.items).find(t => t.id === activeTab)?.label || 'Panel Administrativo'}
               </span>
             </div>
             <button
@@ -5816,7 +5774,8 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
                   {[
                     { label: 'Control Cuotas', tab: 'cuotas', icon: CreditCard, color: 'text-emerald-700 bg-emerald-50/60 border-emerald-100/80 hover:bg-emerald-100/60' },
-                    { label: 'Nevera / Bar', tab: 'nevera_admin', icon: Refrigerator, color: 'text-amber-700 bg-amber-50/60 border-amber-100/80 hover:bg-amber-100/60' },
+                    { label: 'Presupuestos', tab: 'presupuestos', icon: DollarSign, color: 'text-teal-700 bg-teal-50/60 border-teal-100/80 hover:bg-teal-100/60' },
+                    { label: 'Convención', tab: 'convencion_admin', icon: Award, color: 'text-yellow-700 bg-yellow-50/60 border-yellow-200/80 hover:bg-yellow-100/60' },
                     { label: 'Ver Calendario', tab: 'calendario', icon: Calendar, color: 'text-blue-700 bg-blue-50/60 border-blue-100/80 hover:bg-blue-100/60' },
                     { label: 'Libro de Actas', tab: 'actas', icon: FileText, color: 'text-indigo-700 bg-indigo-50/60 border-indigo-100/80 hover:bg-indigo-100/60' },
                     { label: 'Ver Solicitudes', tab: 'presidencia', icon: Layers, color: 'text-blue-700 bg-blue-50/60 border-blue-100/80 hover:bg-blue-100/60' },

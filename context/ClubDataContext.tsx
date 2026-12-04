@@ -10,7 +10,8 @@ import {
   doc,
   setDoc,
   deleteDoc,
-  getDocs
+  getDocs,
+  writeBatch
 } from 'firebase/firestore';
 import { 
   Socio, 
@@ -533,22 +534,38 @@ export const ClubDataProvider: React.FC<ClubDataProviderProps> = ({ children, is
     });
 
     // 4m. Roles Config
+    const allModuleIds = ALL_APP_MODULES.map(m => m.id);
     const unsubRoles = onSnapshot(collection(db, 'config_roles'), (snapshot) => {
       const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       if (list.length === 0 && !hasMigratedRolesRef.current) {
         hasMigratedRolesRef.current = true;
         DEFAULT_ROLES_CONFIG.forEach(async (role) => {
-          await setDoc(doc(db, 'config_roles', role.id), { label: role.label, allowedTabs: role.allowedTabs, orden: role.orden }).catch(err => console.error("Error seeding role:", role.id, err));
+          await setDoc(doc(db, 'config_roles', role.id), {
+            label: role.label,
+            allowedTabs: role.allowedTabs,
+            knownModuleIds: allModuleIds,
+            orden: role.orden
+          }).catch(err => console.error("Error seeding role:", role.id, err));
         });
       } else {
         if (!hasMigratedRolesRef.current) {
           hasMigratedRolesRef.current = true;
           list.forEach(async (role: any) => {
-            let updatedTabs = [...(role.allowedTabs || [])];
-            let changed = false;
+            const existingTabs = Array.isArray(role.allowedTabs) ? role.allowedTabs : [];
+            const knownIds: string[] = Array.isArray(role.knownModuleIds)
+              ? role.knownModuleIds
+              : Array.from(new Set([
+                  ...existingTabs,
+                  ...ALL_APP_MODULES.filter(m => m.defaultRoles?.includes(role.id)).map(m => m.id)
+                ]));
+
+            let updatedTabs = [...existingTabs];
+            let changed = !Array.isArray(role.knownModuleIds);
 
             ALL_APP_MODULES.forEach(mod => {
-              if (role.id === 'SUPER_ADMIN' || mod.defaultRoles?.includes(role.id)) {
+              const isNewModule = !knownIds.includes(mod.id);
+              const isRequiredAdminTab = role.id === 'SUPER_ADMIN' && mod.id === 'asignacion_funciones';
+              if ((isNewModule && (role.id === 'SUPER_ADMIN' || mod.defaultRoles?.includes(role.id))) || isRequiredAdminTab) {
                 if (!updatedTabs.includes(mod.id)) {
                   updatedTabs.push(mod.id);
                   changed = true;
@@ -557,7 +574,11 @@ export const ClubDataProvider: React.FC<ClubDataProviderProps> = ({ children, is
             });
 
             if (changed) {
-              await setDoc(doc(db, 'config_roles', role.id), { label: role.label, allowedTabs: updatedTabs, orden: role.orden }, { merge: true }).catch(err => console.error("Error migrating role:", role.id, err));
+              await setDoc(
+                doc(db, 'config_roles', role.id),
+                { label: role.label, allowedTabs: updatedTabs, knownModuleIds: allModuleIds, orden: role.orden },
+                { merge: true }
+              ).catch(err => console.error("Error migrating role:", role.id, err));
             }
           });
         }
@@ -606,41 +627,48 @@ export const ClubDataProvider: React.FC<ClubDataProviderProps> = ({ children, is
 
   const saveRoleConfig = async (roleId: string, label: string, allowedTabs: string[], orden?: number) => {
     const docRef = doc(db, 'config_roles', roleId);
-    const data: any = { label, allowedTabs };
+    const data: any = {
+      label,
+      allowedTabs,
+      knownModuleIds: ALL_APP_MODULES.map(m => m.id)
+    };
     if (orden !== undefined) {
       data.orden = orden;
     } else {
-      const maxOrder = rolesConfig.reduce((max, r) => Math.max(max, r.orden ?? 0), -1);
-      data.orden = maxOrder + 1;
+      const existing = rolesConfig.find(r => r.id === roleId);
+      if (existing && existing.orden !== undefined) {
+        data.orden = existing.orden;
+      } else {
+        const maxOrder = rolesConfig.reduce((max, r) => Math.max(max, r.orden ?? 0), -1);
+        data.orden = maxOrder + 1;
+      }
     }
     await setDoc(docRef, data, { merge: true });
   };
 
   const deleteRoleConfig = async (roleId: string) => {
-    // 1. Eliminar el documento del rol
-    const docRef = doc(db, 'config_roles', roleId);
-    await deleteDoc(docRef);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'config_roles', roleId));
 
-    // 2. Actualizar puestos vinculados a este rol para que tengan 'SOCIO' por defecto
     const puestosToUpdate = puestosList.filter(p => p.rolAsociado === roleId);
     for (const p of puestosToUpdate) {
-      const puestoRef = doc(db, 'config_puestos', p.id);
-      await setDoc(puestoRef, { nombre: p.nombre, rolAsociado: 'SOCIO' });
+      batch.set(doc(db, 'config_puestos', p.id), { nombre: p.nombre, rolAsociado: 'SOCIO' });
     }
 
-    // 3. Actualizar socios vinculados a este rol para que tengan 'SOCIO' por defecto
     const sociosToUpdate = socios.filter(s => s.rol === roleId);
     for (const s of sociosToUpdate) {
-      const updatedSocio = { ...s, rol: 'SOCIO' };
-      await firebaseService.saveSocio(updatedSocio);
+      batch.set(doc(db, 'socios', s.id), { rol: 'SOCIO' }, { merge: true });
     }
+
+    await batch.commit();
   };
 
   const saveRolesOrder = async (orderedRoles: { id: string; orden: number }[]) => {
+    const batch = writeBatch(db);
     for (const r of orderedRoles) {
-      const docRef = doc(db, 'config_roles', r.id);
-      await setDoc(docRef, { orden: r.orden }, { merge: true });
+      batch.set(doc(db, 'config_roles', r.id), { orden: r.orden }, { merge: true });
     }
+    await batch.commit();
   };
 
   const savePuesto = async (puestoId: string, nombre: string, rolAsociado: string) => {

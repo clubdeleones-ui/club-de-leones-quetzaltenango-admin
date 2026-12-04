@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
 import { Socio, UserRole } from '../types';
+import { hasAdminAccess } from '../config/modules';
 import { 
   CreditCard, 
   Calendar, 
@@ -77,6 +78,7 @@ interface DashboardProps {
 const Dashboard: React.FC<DashboardProps> = ({ user, onUpdateUser }) => {
   const { showAlert } = useModal();
   const { showToast } = useToast();
+  const { rolesConfig } = useClubData();
   const alert = (msg: string) => {
     showAlert("Notificación", msg);
   };
@@ -143,16 +145,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onUpdateUser }) => {
 
   const [isMobileTabMenuOpen, setIsMobileTabMenuOpen] = useState(false);
 
-  // Check if the user has administrative privileges
+  // Check if the user has administrative privileges dynamically from rolesConfig
   const isAdministrative = useMemo(() => {
-    return (
-      user.rol === UserRole.SUPER_ADMIN ||
-      user.rol === UserRole.TESORERO ||
-      user.rol === UserRole.SECRETARIO ||
-      user.rol === UserRole.ASESOR_SERVICIOS ||
-      user.rol === UserRole.PRESIDENTE_AFILIACION
-    );
-  }, [user.rol]);
+    return hasAdminAccess(user.rol, rolesConfig);
+  }, [user.rol, rolesConfig]);
 
   const isDonante = user.rol === UserRole.DONANTE;
 

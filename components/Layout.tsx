@@ -31,6 +31,8 @@ import {
 import { AuthState, UserRole } from '../types';
 import { googleService } from '../services/googleService';
 import { getSafeAvatarUrl, handleAvatarError } from '../utils/imageFallback';
+import { useClubData } from '../context/ClubDataContext';
+import { hasAdminAccess } from '../config/modules';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -48,6 +50,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
   const [mobileTab, setMobileTab] = useState<'public' | 'private'>('public');
   const navigate = useNavigate();
   const location = useLocation();
+  const { rolesConfig } = useClubData();
   const isEvaluationView = location.pathname.startsWith('/ficha-evaluacion') || location.pathname === '/evaluacion-compartida';
   const isConvencionRoute = location.pathname === '/convencion';
   const isCensoRoute = location.pathname === '/censo';
@@ -141,12 +144,7 @@ const Layout: React.FC<LayoutProps> = ({ children, auth, onLogout }) => {
       items.push({ label: 'Actas', path: '/actas', icon: FileText });
     }
     
-    const isAdministrative = 
-      auth.user.rol === UserRole.SUPER_ADMIN || 
-      auth.user.rol === UserRole.TESORERO || 
-      auth.user.rol === UserRole.SECRETARIO || 
-      auth.user.rol === UserRole.ASESOR_SERVICIOS ||
-      auth.user.rol === UserRole.PRESIDENTE_AFILIACION;
+    const isAdministrative = hasAdminAccess(auth.user.rol, rolesConfig);
       
     if (isAdministrative) {
       items.push({ label: 'Gestión', path: '/admin', icon: ShieldCheck });

@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useClubData } from '../context/ClubDataContext';
 import { useModal } from '../context/ModalContext';
+import { useToast } from '../context/ToastContext';
 import { 
   Users, 
   ShieldCheck, 
@@ -19,10 +20,11 @@ import {
   UserCheck,
   Crown,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  RotateCcw
 } from 'lucide-react';
 import { firebaseService } from '../services/firebaseService';
-import { ALL_APP_MODULES, AppModule } from '../config/modules';
+import { ALL_APP_MODULES, hasAdminAccess } from '../config/modules';
 import { getSafeAvatarUrl, handleAvatarError } from '../utils/imageFallback';
 
 const AVAILABLE_TABS = ALL_APP_MODULES;
@@ -40,23 +42,40 @@ export const AsignacionFunciones: React.FC = () => {
   } = useClubData();
   
   const { showAlert, showConfirm } = useModal();
+  const { showToast } = useToast();
 
   const [activeSubTab, setActiveSubTab] = useState<'socios' | 'roles' | 'puestos'>('socios');
   const [searchTerm, setSearchTerm] = useState('');
+  const [socioFilter, setSocioFilter] = useState<'todos' | 'directiva' | 'regulares' | 'inactivos'>('todos');
+  const [moduleFilter, setModuleFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 6;
 
-  // Reset to page 1 on search
-  React.useEffect(() => {
+  // Reset to page 1 on search or filter change
+  useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm]);
+  }, [searchTerm, socioFilter]);
   
   // States for passwords visible per socio
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [editingPasswords, setEditingPasswords] = useState<Record<string, string>>({});
+  const [savingSocioId, setSavingSocioId] = useState<string | null>(null);
   
   // Managing Roles states
   const [selectedRole, setSelectedRole] = useState<any | null>(null);
+
+  // Auto-select first role when entering Roles tab or when rolesConfig updates
+  useEffect(() => {
+    if (rolesConfig.length === 0) return;
+    if (!selectedRole) {
+      setSelectedRole(rolesConfig[0]);
+    } else {
+      const refreshed = rolesConfig.find(r => r.id === selectedRole.id);
+      if (refreshed && JSON.stringify(refreshed.allowedTabs) !== JSON.stringify(selectedRole.allowedTabs)) {
+        setSelectedRole(refreshed);
+      }
+    }
+  }, [rolesConfig, selectedRole]);
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleId, setNewRoleId] = useState('');
   const [isAddingRole, setIsAddingRole] = useState(false);
@@ -75,41 +94,45 @@ export const AsignacionFunciones: React.FC = () => {
     setEditingPasswords(prev => ({ ...prev, [socioId]: val }));
   };
 
-  const handleSaveSocioCredentials = async (socio: any) => {
-    const customPassword = editingPasswords[socio.id];
-    
-    const confirmed = await showConfirm(
-      "Confirmar actualización",
-      `¿Desea actualizar las funciones y credenciales del socio ${socio.nombre}?`
-    );
-    
-    if (confirmed) {
-      try {
-        const updatedSocio = {
-          ...socio,
-          puesto: socio.puesto || '',
-          rol: socio.rol || '',
-        };
-        
-        if (customPassword !== undefined) {
-          updatedSocio.password = customPassword;
-        }
-        
-        await firebaseService.saveSocio(updatedSocio);
-        showAlert("Éxito", "Funciones y credenciales actualizadas con éxito.");
-      } catch (err) {
-        console.error(err);
-        showAlert("Error", "Ocurrió un error al guardar los datos del socio.");
+  const handleSaveSocioCredentials = async (socio: any, overridePassword?: string) => {
+    const customPassword = overridePassword !== undefined ? overridePassword : editingPasswords[socio.id];
+    setSavingSocioId(socio.id);
+
+    try {
+      const updatedSocio = {
+        ...socio,
+        puesto: socio.puesto || '',
+        rol: socio.rol || '',
+      };
+
+      if (customPassword !== undefined) {
+        updatedSocio.password = customPassword;
       }
+
+      await firebaseService.saveSocio(updatedSocio);
+      setEditingPasswords(prev => {
+        const next = { ...prev };
+        delete next[socio.id];
+        return next;
+      });
+      showToast(
+        overridePassword === ''
+          ? `Contraseña de ${socio.nombre} restablecida al valor por defecto.`
+          : `Credenciales de ${socio.nombre} guardadas.`,
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      showToast("Ocurrió un error al guardar los datos del socio.", "error");
+    } finally {
+      setSavingSocioId(null);
     }
   };
 
   const handleSocioPuestoChange = (socioId: string, puestoName: string) => {
     const matchedPuesto = puestosList.find(p => p.nombre === puestoName);
-    
-    // Auto-update socio's role based on selected position if role exists
     const matchedRole = matchedPuesto ? matchedPuesto.rolAsociado : '';
-    
+
     const socio = socios.find(s => s.id === socioId);
     if (socio) {
       const updated = {
@@ -117,22 +140,29 @@ export const AsignacionFunciones: React.FC = () => {
         puesto: puestoName,
         rol: matchedRole || socio.rol
       };
-      firebaseService.saveSocio(updated).catch(err => {
-        console.error("Error updating member position/role in real-time:", err);
-      });
+      firebaseService.saveSocio(updated)
+        .then(() => showToast(`Puesto actualizado: ${puestoName || 'Sin puesto'}`, 'success'))
+        .catch(err => {
+          console.error("Error updating member position/role in real-time:", err);
+          showToast("No se pudo actualizar el puesto.", "error");
+        });
     }
   };
 
   const handleSocioRoleChange = (socioId: string, roleName: string) => {
     const socio = socios.find(s => s.id === socioId);
     if (socio) {
+      const roleLabel = rolesConfig.find(r => r.id === roleName)?.label || roleName;
       const updated = {
         ...socio,
         rol: roleName
       };
-      firebaseService.saveSocio(updated).catch(err => {
-        console.error("Error updating member role in real-time:", err);
-      });
+      firebaseService.saveSocio(updated)
+        .then(() => showToast(`Rol actualizado a ${roleLabel}`, 'success'))
+        .catch(err => {
+          console.error("Error updating member role in real-time:", err);
+          showToast("No se pudo actualizar el rol.", "error");
+        });
     }
   };
 
@@ -156,12 +186,23 @@ export const AsignacionFunciones: React.FC = () => {
       rolesOrderMap[r.id] = r.orden !== undefined ? r.orden : idx;
     });
 
+    const q = searchTerm.trim().toLowerCase();
     return [...socios]
-      .filter(s => 
-        s.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (s.puesto || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (s.rol || '').toLowerCase().includes(searchTerm.toLowerCase())
-      )
+      .filter(s => {
+        const isInactivo = s.estatus === 'Inactive' || s.rol === 'DONANTE' || s.rol === 'GUEST';
+        const isDirectiva = !isInactivo && hasAdminAccess(s.rol, rolesConfig);
+        if (socioFilter === 'directiva' && !isDirectiva) return false;
+        if (socioFilter === 'regulares' && (isDirectiva || isInactivo)) return false;
+        if (socioFilter === 'inactivos' && !isInactivo) return false;
+
+        if (!q) return true;
+        return (
+          s.nombre.toLowerCase().includes(q) ||
+          (s.correo || '').toLowerCase().includes(q) ||
+          (s.puesto || '').toLowerCase().includes(q) ||
+          (s.rol || '').toLowerCase().includes(q)
+        );
+      })
       .sort((a, b) => {
         const orderA = rolesOrderMap[a.rol || ''] ?? 999;
         const orderB = rolesOrderMap[b.rol || ''] ?? 999;
@@ -170,7 +211,7 @@ export const AsignacionFunciones: React.FC = () => {
         }
         return a.nombre.localeCompare(b.nombre);
       });
-  }, [socios, searchTerm, rolesConfig]);
+  }, [socios, searchTerm, socioFilter, rolesConfig]);
 
   // Paginated members list
   const paginatedSocios = useMemo(() => {
@@ -221,24 +262,49 @@ export const AsignacionFunciones: React.FC = () => {
   };
 
   const handleToggleTabAccess = async (role: any, tabId: string) => {
-    let updatedTabs = [...role.allowedTabs];
+    const prevTabs = Array.isArray(role.allowedTabs) ? role.allowedTabs : [];
+    let updatedTabs = [...prevTabs];
     if (updatedTabs.includes(tabId)) {
-      // Don't allow lock out of SuperAdmin from function assignment itself
       if (role.id === 'SUPER_ADMIN' && tabId === 'asignacion_funciones') {
-        showAlert("Acción no permitida", "No puedes quitar el permiso de Control de Contraseñas y Funciones al Super Administrador.");
+        showToast("No puedes quitar el permiso de Control de Contraseñas y Funciones al Super Administrador.", "error");
         return;
       }
       updatedTabs = updatedTabs.filter(t => t !== tabId);
     } else {
       updatedTabs.push(tabId);
     }
-    
+
+    // Actualización optimista inmediata para respuesta instantánea
+    setSelectedRole((prev: any) => prev && prev.id === role.id ? { ...prev, allowedTabs: updatedTabs } : prev);
     try {
       await saveRoleConfig(role.id, role.label, updatedTabs);
-      // Update selected role state in real-time
-      setSelectedRole(prev => prev && prev.id === role.id ? { ...prev, allowedTabs: updatedTabs } : prev);
     } catch (err) {
       console.error(err);
+      setSelectedRole((prev: any) => prev && prev.id === role.id ? { ...prev, allowedTabs: prevTabs } : prev);
+      showToast("Error al guardar permiso del módulo.", "error");
+    }
+  };
+
+  const handleBulkToggleTabs = async (role: any, targetTabIds: string[], enable: boolean) => {
+    const prevTabs = Array.isArray(role.allowedTabs) ? role.allowedTabs : [];
+    let updatedTabs: string[];
+
+    if (enable) {
+      updatedTabs = Array.from(new Set([...prevTabs, ...targetTabIds]));
+    } else {
+      const protectedIds = role.id === 'SUPER_ADMIN' ? new Set(['asignacion_funciones']) : new Set<string>();
+      const removeSet = new Set(targetTabIds.filter(id => !protectedIds.has(id)));
+      updatedTabs = prevTabs.filter((id: string) => !removeSet.has(id));
+    }
+
+    setSelectedRole((prev: any) => prev && prev.id === role.id ? { ...prev, allowedTabs: updatedTabs } : prev);
+    try {
+      await saveRoleConfig(role.id, role.label, updatedTabs);
+      showToast(enable ? 'Módulos activados correctamente.' : 'Módulos desactivados correctamente.', 'success');
+    } catch (err) {
+      console.error(err);
+      setSelectedRole((prev: any) => prev && prev.id === role.id ? { ...prev, allowedTabs: prevTabs } : prev);
+      showToast('Error al actualizar módulos en lote.', 'error');
     }
   };
 
@@ -377,11 +443,38 @@ export const AsignacionFunciones: React.FC = () => {
             </div>
           </div>
 
+          {/* QUICK FILTER PILLS */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'todos', label: `Todos (${socios.length})` },
+              { id: 'directiva', label: 'Directiva / Con acceso' },
+              { id: 'regulares', label: 'Socios Regulares' },
+              { id: 'inactivos', label: 'Donantes / Inactivos' }
+            ].map(pill => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setSocioFilter(pill.id as any)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer border ${
+                  socioFilter === pill.id
+                    ? 'bg-blue-900 text-white border-blue-900 shadow-sm'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {paginatedSocios.map(socio => {
-              const currentPass = editingPasswords[socio.id] !== undefined ? editingPasswords[socio.id] : (socio.password || '');
+              const isEdited = editingPasswords[socio.id] !== undefined;
+              const currentPass = isEdited ? editingPasswords[socio.id] : (socio.password || '');
               const showPass = visiblePasswords[socio.id];
-              const isDirectiva = socio.rol && socio.rol !== 'SOCIO';
+              const isInactivo = socio.estatus === 'Inactive' || socio.rol === 'DONANTE' || socio.rol === 'GUEST';
+              const isDirectiva = !isInactivo && hasAdminAccess(socio.rol, rolesConfig);
+              const socioRoleCfg = rolesConfig.find(r => r.id === socio.rol);
+              const moduleCount = socioRoleCfg?.allowedTabs?.length ?? 0;
               
               return (
                 <div 
@@ -416,14 +509,23 @@ export const AsignacionFunciones: React.FC = () => {
                     </div>
 
                     {/* Código de Color / Badge */}
-                    <div className="flex-shrink-0">
+                    <div className="flex-shrink-0 flex flex-col items-end gap-1">
                       {isDirectiva ? (
                         <span className="bg-amber-100 text-amber-800 text-[10px] font-black px-2.5 py-1 rounded-full border border-amber-250 flex items-center gap-1">
                           <Crown size={11} className="text-amber-600" /> Directiva
                         </span>
+                      ) : socio.rol === 'DONANTE' ? (
+                        <span className="bg-purple-50 text-purple-700 text-[10px] font-black px-2.5 py-1 rounded-full border border-purple-200">
+                          Donante
+                        </span>
                       ) : (
                         <span className="bg-slate-100 text-slate-650 text-[10px] font-black px-2.5 py-1 rounded-full border border-slate-200 flex items-center gap-1">
                           <Users size={11} className="text-slate-500" /> Socio Regular
+                        </span>
+                      )}
+                      {moduleCount > 0 && (
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          {moduleCount} módulos
                         </span>
                       )}
                     </div>
@@ -463,17 +565,20 @@ export const AsignacionFunciones: React.FC = () => {
                   </div>
 
                   {/* Fila 3: Contraseña y Guardar */}
-                  <div className="flex gap-3 items-end pt-1">
+                  <div className="flex gap-2 items-end pt-1">
                     <div className="flex-1 relative">
-                      <label className="block text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">
-                        Contraseña de Acceso
+                      <label className="flex items-center justify-between text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">
+                        <span>Contraseña de Acceso</span>
+                        <span className={`text-[9px] font-bold ${socio.password ? 'text-blue-700' : 'text-slate-400'}`}>
+                          {socio.password ? 'Personalizada' : 'Por defecto'}
+                        </span>
                       </label>
                       <div className="relative">
                         <Lock className="absolute left-3 top-2.5 text-slate-400" size={14} />
                         <input
                           type={showPass ? "text" : "password"}
                           value={currentPass}
-                          placeholder="123456 (Defecto)"
+                          placeholder={socio.rol === 'SUPER_ADMIN' ? 'Nuevadirectiva2627!' : '123456 (Defecto)'}
                           onChange={(e) => handlePasswordChangeLocal(socio.id, e.target.value)}
                           className="w-full pl-8 pr-8 py-2 border border-slate-200 rounded-xl text-xs font-bold outline-none focus:ring-1 focus:ring-blue-500 bg-slate-50/50 text-slate-700"
                         />
@@ -486,11 +591,28 @@ export const AsignacionFunciones: React.FC = () => {
                         </button>
                       </div>
                     </div>
+                    {socio.password && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveSocioCredentials(socio, '')}
+                        disabled={savingSocioId === socio.id}
+                        title="Restablecer a contraseña por defecto"
+                        className="bg-slate-100 hover:bg-slate-200 text-slate-600 p-2 rounded-xl text-xs font-bold h-[34px] flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    )}
                     <button
+                      type="button"
+                      disabled={savingSocioId === socio.id}
                       onClick={() => handleSaveSocioCredentials(socio)}
-                      className="bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white py-2 px-3.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 transition-all shadow-sm shadow-emerald-500/10 h-[34px] flex-shrink-0"
+                      className={`py-2 px-3.5 rounded-xl text-xs font-black inline-flex items-center gap-1.5 transition-all h-[34px] flex-shrink-0 cursor-pointer ${
+                        isEdited
+                          ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm shadow-emerald-500/20'
+                          : 'bg-blue-900 hover:bg-blue-800 text-white'
+                      }`}
                     >
-                      <Save size={14} /> Guardar
+                      <Save size={14} /> {savingSocioId === socio.id ? 'Guardando...' : 'Guardar'}
                     </button>
                   </div>
                 </div>
@@ -667,7 +789,15 @@ export const AsignacionFunciones: React.FC = () => {
                         <p className={`text-xs font-bold truncate ${isSelected ? 'text-blue-900 font-black' : 'text-slate-700'}`}>
                           {role.label}
                         </p>
-                        <span className="text-[9px] font-mono text-slate-400 uppercase">{role.id}</span>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[9px] font-mono text-slate-400 uppercase">{role.id}</span>
+                          <span className="text-[9px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                            {(role.allowedTabs || []).length}/{ALL_APP_MODULES.length}
+                          </span>
+                          <span className="text-[9px] font-bold text-slate-500">
+                            {socios.filter(s => s.rol === role.id).length} socios
+                          </span>
+                        </div>
                       </div>
 
                       {/* Ordering arrow controls */}
@@ -715,25 +845,84 @@ export const AsignacionFunciones: React.FC = () => {
             <div className="lg:col-span-2 bg-white/80 backdrop-blur-md border border-slate-200/60 rounded-[2rem] p-6 shadow-sm space-y-6">
               {selectedRole ? (
                 <div className="space-y-6">
-                  <div className="flex items-center justify-between bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
-                    <div>
-                      <h3 className="text-xl font-extrabold text-blue-900">
-                        Configuración de Módulos Visibles: <span className="text-yellow-600">{selectedRole.label}</span>
-                      </h3>
-                      <p className="text-xs text-slate-500 font-medium mt-1">
-                        Activa o desactiva qué secciones de administración serán visibles para los usuarios asignados a este rol.
-                      </p>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-xl font-extrabold text-blue-900">
+                          Módulos Visibles: <span className="text-yellow-600">{selectedRole.label}</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 font-medium mt-0.5">
+                          Activa o desactiva qué secciones serán visibles para este rol.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="bg-blue-900 text-white px-3.5 py-1.5 rounded-xl text-xs font-black shadow-sm">
+                          {(selectedRole.allowedTabs || []).length} de {ALL_APP_MODULES.length} Activos
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleBulkToggleTabs(selectedRole, ALL_APP_MODULES.map(m => m.id), true)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-black cursor-pointer transition-colors"
+                        >
+                          Activar todos
+                        </button>
+                        {selectedRole.id !== 'SUPER_ADMIN' && (
+                          <button
+                            type="button"
+                            onClick={() => handleBulkToggleTabs(selectedRole, ALL_APP_MODULES.map(m => m.id), false)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black cursor-pointer transition-colors"
+                          >
+                            Limpiar
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex-shrink-0 bg-blue-900 text-white px-4 py-2 rounded-xl text-xs font-black shadow-sm">
-                      {(selectedRole.allowedTabs || []).length} de {ALL_APP_MODULES.length} Módulos Activos
+
+                    {/* Socios con este rol + buscador de módulos */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+                      <div className="text-xs text-slate-600 font-semibold flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-slate-500 uppercase text-[10px]">Asignado a:</span>
+                        {(() => {
+                          const assigned = socios.filter(s => s.rol === selectedRole.id);
+                          if (assigned.length === 0) return <span className="text-slate-400 italic">Ningún socio actualmente</span>;
+                          return (
+                            <>
+                              {assigned.slice(0, 4).map(s => (
+                                <span key={s.id} className="bg-white border border-slate-200 px-2 py-0.5 rounded-full text-[11px] font-bold text-slate-700">
+                                  {s.nombre.split(' ').slice(0, 2).join(' ')}
+                                </span>
+                              ))}
+                              {assigned.length > 4 && (
+                                <span className="text-[11px] font-black text-blue-900">+{assigned.length - 4} más</span>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </div>
+                      <div className="relative w-full sm:w-56">
+                        <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                        <input
+                          type="text"
+                          value={moduleFilter}
+                          onChange={e => setModuleFilter(e.target.value)}
+                          placeholder="Filtrar módulos..."
+                          className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20"
+                        />
+                      </div>
                     </div>
                   </div>
 
                   {/* MÓDULOS AGRUPADOS POR CATEGORÍA */}
                   <div className="space-y-6">
                     {Array.from(new Set(ALL_APP_MODULES.map(m => m.category))).map(category => {
-                      const categoryModules = ALL_APP_MODULES.filter(m => m.category === category);
+                      const qMod = moduleFilter.trim().toLowerCase();
+                      const categoryModules = ALL_APP_MODULES.filter(m =>
+                        m.category === category &&
+                        (!qMod || m.label.toLowerCase().includes(qMod) || (m.description || '').toLowerCase().includes(qMod) || category.toLowerCase().includes(qMod))
+                      );
+                      if (categoryModules.length === 0) return null;
                       const activeCount = categoryModules.filter(m => selectedRole.allowedTabs?.includes(m.id)).length;
+                      const allCategoryActive = activeCount === categoryModules.length;
                       
                       return (
                         <div key={category} className="space-y-3">
@@ -741,9 +930,18 @@ export const AsignacionFunciones: React.FC = () => {
                             <span className="text-xs font-black text-slate-500 uppercase tracking-widest flex items-center space-x-2">
                               <span>{category}</span>
                             </span>
-                            <span className="text-[11px] font-bold text-slate-400">
-                              {activeCount} / {categoryModules.length} activos
-                            </span>
+                            <div className="flex items-center gap-3">
+                              <span className="text-[11px] font-bold text-slate-400">
+                                {activeCount} / {categoryModules.length} activos
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleBulkToggleTabs(selectedRole, categoryModules.map(m => m.id), !allCategoryActive)}
+                                className="text-[11px] font-black text-blue-900 hover:text-blue-700 underline cursor-pointer"
+                              >
+                                {allCategoryActive ? 'Quitar categoría' : 'Activar categoría'}
+                              </button>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

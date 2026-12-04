@@ -45,21 +45,7 @@ export const ALL_APP_MODULES: AppModule[] = [
     description: 'Seguimiento del nivel de compromiso y puntuación de socios',
     defaultRoles: ['SUPER_ADMIN', 'SECRETARIO', 'PRESIDENTE_AFILIACION'] 
   },
-  // Comité de Gestión
-  { 
-    id: 'convencion_admin', 
-    label: 'Gestión Convención', 
-    category: 'Comité de Gestión',
-    description: 'Administración del formulario de inscripción, apertura/cierre de registros y configuración de la Convención',
-    defaultRoles: ['SUPER_ADMIN', 'SECRETARIO', 'PRESIDENTE_AFILIACION'] 
-  },
-  { 
-    id: 'agenda_contactos', 
-    label: 'Agenda de Contactos', 
-    category: 'Comité de Gestión',
-    description: 'Directorio institucional de aliados y contactos clave',
-    defaultRoles: ['SUPER_ADMIN', 'SECRETARIO', 'PRESIDENTE_AFILIACION'] 
-  },
+  // Comité de Gestión se agrupa al final junto con Agenda de Contactos
 
   // Secretaría
   { 
@@ -194,6 +180,13 @@ export const ALL_APP_MODULES: AppModule[] = [
 
   // Comité de Gestión
   { 
+    id: 'convencion_admin', 
+    label: 'Gestión Convención', 
+    category: 'Comité de Gestión',
+    description: 'Administración del formulario de inscripción, apertura/cierre de registros y configuración de la Convención',
+    defaultRoles: ['SUPER_ADMIN', 'SECRETARIO', 'PRESIDENTE_AFILIACION'] 
+  },
+  { 
     id: 'agenda_contactos', 
     label: 'Agenda de Contactos', 
     category: 'Comité de Gestión',
@@ -201,3 +194,27 @@ export const ALL_APP_MODULES: AppModule[] = [
     defaultRoles: ['SUPER_ADMIN', 'SECRETARIO', 'PRESIDENTE_AFILIACION'] 
   }
 ];
+
+const LEGACY_ADMIN_ROLES = new Set([
+  'SUPER_ADMIN',
+  'TESORERO',
+  'SECRETARIO',
+  'ASESOR_SERVICIOS',
+  'PRESIDENTE_AFILIACION'
+]);
+
+/**
+ * Fuente única de verdad para determinar si un rol tiene acceso al panel /admin.
+ * Permite que roles personalizados o socios con módulos asignados ingresen sin estar hardcodeados.
+ */
+export const hasAdminAccess = (rol?: string, rolesConfig?: Array<{ id: string; allowedTabs?: string[] }>): boolean => {
+  if (!rol) return false;
+  if (rol === 'SUPER_ADMIN') return true;
+  if (Array.isArray(rolesConfig) && rolesConfig.length > 0) {
+    const matched = rolesConfig.find(r => r.id === rol);
+    if (matched) {
+      return Array.isArray(matched.allowedTabs) && matched.allowedTabs.length > 0;
+    }
+  }
+  return LEGACY_ADMIN_ROLES.has(rol);
+};

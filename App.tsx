@@ -11,6 +11,7 @@ import { ConfirmProvider } from './components/ConfirmProvider';
 import { ClubDataProvider, useClubData } from './context/ClubDataContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import { env } from './config/env';
+import { hasAdminAccess } from './config/modules';
 
 import { lazyWithRetry } from './utils/lazyRetry';
 
@@ -258,18 +259,7 @@ const App: React.FC = () => {
               />
               <Route
                 path="/admin"
-                element={
-                  <ProtectedRoute isAuthenticated={
-                    auth.isAuthenticated && 
-                    (auth.user?.rol === UserRole.SUPER_ADMIN || 
-                     auth.user?.rol === UserRole.TESORERO || 
-                     auth.user?.rol === UserRole.SECRETARIO || 
-                     auth.user?.rol === UserRole.ASESOR_SERVICIOS ||
-                     auth.user?.rol === UserRole.PRESIDENTE_AFILIACION)
-                  }>
-                    <SuperAdmin user={auth.user!} onUpdateUser={handleUpdateUser} />
-                  </ProtectedRoute>
-                }
+                element={<AdminProtectedRoute auth={auth} onUpdateUser={handleUpdateUser} />}
               />
               <Route
                 path="/actas"
@@ -290,6 +280,15 @@ const App: React.FC = () => {
       </ModalProvider>
     </GoogleOAuthProvider>
   );
+};
+
+const AdminProtectedRoute: React.FC<{ auth: AuthState; onUpdateUser: (u: Socio) => void }> = ({ auth, onUpdateUser }) => {
+  const { rolesConfig } = useClubData();
+  const canAccess = auth.isAuthenticated && hasAdminAccess(auth.user?.rol, rolesConfig);
+  if (!canAccess) {
+    return <Navigate to={auth.isAuthenticated ? '/dashboard' : '/login'} replace />;
+  }
+  return <SuperAdmin user={auth.user!} onUpdateUser={onUpdateUser} />;
 };
 
 export default App;
