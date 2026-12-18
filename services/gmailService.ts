@@ -270,7 +270,7 @@ Correo: ${DEFAULT_GMAIL_SENDER}
         <li><strong>Tipo de Cuenta:</strong> Monetaria</li>
         <li><strong>No. de Cuenta:</strong> <span style="font-family: monospace; font-size: 14px; font-weight: bold; background: #fef3c7; padding: 2px 6px; border-radius: 4px;">908326358</span></li>
         <li><strong>A nombre de:</strong> Club de Leones Quetzaltenango</li>
-        <li><strong>En línea con Tarjeta (Visacuotas / Mastercuotas):</strong> Usa el botón verde de arriba (tu folio ya viene precargado)</li>
+        <li><strong>En línea con Tarjeta (Visa, Mastercard o AMEX — BAC Credomatic):</strong> Usa el botón verde de arriba (tu folio ya viene precargado)</li>
       </ul>
     </div>
 
@@ -393,7 +393,7 @@ RESUMEN DE REGISTRO:
 • Estado: ${registro.estadoPago || 'Pendiente'}
 
 CÓMO COMPLETAR TU PAGO (SIN VOLVER A LLENAR EL FORMULARIO):
-1. Pago en línea con Tarjeta (BAC Credomatic — Visacuotas / Mastercuotas):
+1. Pago en línea con Tarjeta (Visa, Mastercard o AMEX — BAC Credomatic):
    👉 ${payUrl}
 
 2. Depósito o Transferencia Bancaria Oficial (Cuenta Convención):

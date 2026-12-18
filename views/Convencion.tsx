@@ -3308,30 +3308,30 @@ export default function Convencion() {
                         </div>
                       </div>
 
-                      {/* Sección Atractiva Vendedora de Cuotas */}
+                      {/* Información de Pago Seguro con Tarjeta BAC Credomatic */}
                       <div className="bg-gradient-to-r from-[#0c1a38] via-[#0e2147] to-[#0c1a38] p-6 rounded-3xl border border-yellow-400/40 text-left space-y-4 shadow-xl">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <div className="flex items-center space-x-2.5 text-yellow-300">
                             <CreditCard size={24} className="text-yellow-400 shrink-0" />
                             <h4 className="text-base sm:text-lg font-black tracking-tight text-white">
-                              ¡Disfruta de la Convención Pagando en Cuotas con tu Tarjeta!
+                              Pago Seguro en Línea con BAC Credomatic
                             </h4>
                           </div>
                           <div className="flex items-center space-x-2">
                             <span className="bg-white/10 px-2.5 py-1 rounded-lg text-xs font-black text-white">VISA</span>
                             <span className="bg-white/10 px-2.5 py-1 rounded-lg text-xs font-black text-white">Mastercard</span>
+                            <span className="bg-white/10 px-2.5 py-1 rounded-lg text-xs font-black text-white">AMEX</span>
                           </div>
                         </div>
 
                         <p className="text-xs text-slate-200 leading-relaxed font-medium">
-                          Aprovecha las opciones de financiamiento con tu tarjeta de crédito para asegurar tu paquete completo sin desbalancear tu presupuesto. ¡Vive la experiencia de la convención al máximo!
+                          Completa tu inscripción al instante con tarjeta de crédito o débito de cualquier banco mediante nuestra pasarela oficial certificada con protocolo <strong>3D Secure 2.0</strong> y recibe tu Pase Digital QR de inmediato.
                         </p>
 
-                        {/* Aclaración importante sobre las 12 cuotas */}
                         <div className="bg-white/[0.04] p-3.5 rounded-2xl border border-white/10 text-xs text-slate-300 flex items-start space-x-3">
                           <Info size={18} className="text-yellow-400 shrink-0 mt-0.5" />
                           <p className="leading-relaxed text-[11px]">
-                            <strong className="text-yellow-300">Aviso de Financiamiento:</strong> A partir de 12 cuotas aplica un recargo mínimo por financiamiento del procesador de pagos según el banco emisor de tu tarjeta, detallado claramente en la pantalla de la pasarela según el banco y tarjeta seleccionados.
+                            <strong className="text-yellow-300">Programa Cuotas BAC:</strong> Actualmente habilitado en modalidad de pago de contado (1 pago). La opción de <strong>Cuotas BAC</strong> para tarjetahabientes de BAC Credomatic se activará próximamente en cuanto el banco habilite los plazos en la afiliación.
                           </p>
                         </div>
                       </div>
