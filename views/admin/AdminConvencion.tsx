@@ -1758,6 +1758,28 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
             type="button"
+            onClick={() => setActiveSubTab('config')}
+            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
+              activeSubTab === 'config'
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40'
+            }`}
+          >
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              activeSubTab === 'config' ? 'bg-white/15 text-amber-300' : 'bg-indigo-50 text-indigo-800 group-hover:bg-indigo-100'
+            }`}>
+              <Settings size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-xs font-black block truncate">Contenidos Web</span>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'config' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Landing, sede y logos
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveSubTab('registros')}
             className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'registros'
@@ -1787,28 +1809,6 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
 
           <button
             type="button"
-            onClick={() => setActiveSubTab('proyecciones')}
-            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
-              activeSubTab === 'proyecciones'
-                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
-                : 'bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40'
-            }`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-              activeSubTab === 'proyecciones' ? 'bg-white/15 text-emerald-300' : 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100'
-            }`}>
-              <TrendingUp size={18} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="text-xs font-black block truncate">Proyecciones</span>
-              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'proyecciones' ? 'text-blue-200' : 'text-slate-400'}`}>
-                Metas e ingresos
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveSubTab('difusion')}
             className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'difusion'
@@ -1831,22 +1831,22 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
 
           <button
             type="button"
-            onClick={() => setActiveSubTab('config')}
+            onClick={() => setActiveSubTab('proyecciones')}
             className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
-              activeSubTab === 'config'
+              activeSubTab === 'proyecciones'
                 ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
-                : 'bg-white text-slate-700 border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40'
             }`}
           >
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-              activeSubTab === 'config' ? 'bg-white/15 text-amber-300' : 'bg-indigo-50 text-indigo-800 group-hover:bg-indigo-100'
+              activeSubTab === 'proyecciones' ? 'bg-white/15 text-emerald-300' : 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100'
             }`}>
-              <Settings size={18} />
+              <TrendingUp size={18} />
             </div>
             <div className="min-w-0 flex-1">
-              <span className="text-xs font-black block truncate">Contenidos Web</span>
-              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'config' ? 'text-blue-200' : 'text-slate-400'}`}>
-                Landing, sede y logos
+              <span className="text-xs font-black block truncate">Proyecciones</span>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'proyecciones' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Metas e ingresos
               </p>
             </div>
           </button>
