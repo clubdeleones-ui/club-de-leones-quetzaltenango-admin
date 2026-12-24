@@ -798,9 +798,9 @@ export default function Convencion() {
   const zonaRef = useRef<HTMLDivElement>(null);
   const clubRef = useRef<HTMLDivElement>(null);
 
-  // Derivar la lista de aliados garantizando que siempre se muestren los 15 logos oficiales
+  // Derivar la lista de aliados desde Firestore (si hay registros válidos), o usar los 15 logos oficiales por defecto
   const displayAlianzas = useMemo(() => {
-    if (config.alianzas && config.alianzas.length >= 10) {
+    if (config.alianzas && config.alianzas.length > 0) {
       const isLegacy = config.alianzas.some(a => a.name === 'Lluvia de Ideas Editorial' || a.id === 'alianza-1');
       if (!isLegacy) return config.alianzas;
     }

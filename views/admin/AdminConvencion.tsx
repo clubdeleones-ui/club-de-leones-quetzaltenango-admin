@@ -705,10 +705,17 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
       const updatedConfig: ConvencionConfig = {
         ...config,
         fotoSede: finalUrl,
+        fotoSedeEtiqueta: config.fotoSedeEtiqueta?.trim() || 'Sede Oficial',
+        fotoSedeDescripcion: config.fotoSedeDescripcion?.trim() || 'Quetzaltenango, Guatemala — Ciudad de la Estrella de Occidente',
         headerBgUrl: finalHeaderBgUrl,
         headerBgOverlayOpacity: config.headerBgOverlayOpacity !== undefined ? Number(config.headerBgOverlayOpacity) : 75,
         tarifaBase: config.tarifaBase ? Number(config.tarifaBase) : 650,
-        aforoMeta: config.aforoMeta ? Number(config.aforoMeta) : 300
+        tarifaHotel: config.tarifaHotel !== undefined && config.tarifaHotel !== null ? Number(config.tarifaHotel) : 400,
+        tarifaCultural: config.tarifaCultural !== undefined && config.tarifaCultural !== null ? Number(config.tarifaCultural) : 150,
+        tarifaFamiliar: config.tarifaFamiliar !== undefined && config.tarifaFamiliar !== null ? Number(config.tarifaFamiliar) : 450,
+        bancoNombre: config.bancoNombre?.trim() || 'BAC Credomatic Monetaria',
+        aforoMeta: config.aforoMeta ? Number(config.aforoMeta) : 300,
+        revelarAgendaOficial: !!config.revelarAgendaOficial
       };
 
       await firebaseService.saveConvencionConfig(updatedConfig);
@@ -725,6 +732,23 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleRevelarAgenda = async () => {
+    const nextVal = !config.revelarAgendaOficial;
+    const updatedConfig: ConvencionConfig = { ...config, revelarAgendaOficial: nextVal };
+    try {
+      await firebaseService.saveConvencionConfig(updatedConfig);
+      setConfig(updatedConfig);
+      setSuccessMsg(
+        nextVal
+          ? '✅ Agenda y Experiencias Oficiales ahora son visibles en la landing pública.'
+          : '🔒 La landing pública volvió al modo expectativa ("Sorpresa en Preparación").'
+      );
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch {
+      setErrorMsg('No se pudo actualizar la visibilidad de la agenda oficial.');
     }
   };
 
@@ -2041,6 +2065,38 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                         )}
                       </div>
                     </div>
+
+                    {/* Textos de la Sede Oficial */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block" htmlFor="fotoSedeEtiqueta">
+                          Etiqueta sobre la Foto de Sede
+                        </label>
+                        <input
+                          type="text"
+                          id="fotoSedeEtiqueta"
+                          name="fotoSedeEtiqueta"
+                          value={config.fotoSedeEtiqueta || ''}
+                          onChange={handleConfigChange}
+                          placeholder="Ej. Sede Oficial"
+                          className="w-full bg-slate-50 border border-slate-200 focus:border-blue-900 rounded-xl px-4 py-2.5 text-slate-800 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-900/10"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 block" htmlFor="fotoSedeDescripcion">
+                          Descripción de la Sede
+                        </label>
+                        <input
+                          type="text"
+                          id="fotoSedeDescripcion"
+                          name="fotoSedeDescripcion"
+                          value={config.fotoSedeDescripcion || ''}
+                          onChange={handleConfigChange}
+                          placeholder="Ej. Quetzaltenango, Guatemala — Ciudad de la Estrella"
+                          className="w-full bg-slate-50 border border-slate-200 focus:border-blue-900 rounded-xl px-4 py-2.5 text-slate-800 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-900/10"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   {/* Fotografía de Fondo del Encabezado (Header Background Image & Transparency) */}
@@ -2137,22 +2193,43 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                   </div>
 
                   {/* Checkbox Inscripciones Abiertas */}
-                  <div className="md:col-span-2 flex items-center space-x-3 bg-blue-50/50 p-4 border border-blue-100 rounded-2xl">
-                    <input
-                      type="checkbox"
-                      id="inscripcionesAbiertas"
-                      name="inscripcionesAbiertas"
-                      checked={config.inscripcionesAbiertas}
-                      onChange={handleToggleChange}
-                      className="w-5 h-5 accent-blue-900 rounded focus:ring-0 focus:outline-none cursor-pointer"
-                    />
-                    <div className="cursor-pointer">
-                      <label htmlFor="inscripcionesAbiertas" className="font-extrabold text-slate-800 text-sm select-none cursor-pointer">
-                        Habilitar botón / formulario de Pre-inscripciones
-                      </label>
-                      <p className="text-[10px] text-slate-500">
-                        Si está marcado, los usuarios podrán pre-registrarse en la landing page. De lo contrario, se mostrará "Inscripciones Abiertas Muy Pronto".
-                      </p>
+                  <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex items-start space-x-3 bg-blue-50/50 p-4 border border-blue-100 rounded-2xl">
+                      <input
+                        type="checkbox"
+                        id="inscripcionesAbiertas"
+                        name="inscripcionesAbiertas"
+                        checked={config.inscripcionesAbiertas}
+                        onChange={handleToggleChange}
+                        className="w-5 h-5 mt-0.5 accent-blue-900 rounded focus:ring-0 focus:outline-none cursor-pointer shrink-0"
+                      />
+                      <div>
+                        <label htmlFor="inscripcionesAbiertas" className="font-extrabold text-slate-800 text-sm select-none cursor-pointer block">
+                          Habilitar Pre-inscripciones
+                        </label>
+                        <p className="text-[10px] text-slate-500 mt-0.5">
+                          Permite registrarse en la landing. Si se desactiva, muestra &ldquo;Inscripciones Abiertas Muy Pronto&rdquo;.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start space-x-3 bg-amber-50/60 p-4 border border-amber-200/80 rounded-2xl">
+                      <input
+                        type="checkbox"
+                        id="revelarAgendaOficial"
+                        name="revelarAgendaOficial"
+                        checked={!!config.revelarAgendaOficial}
+                        onChange={handleToggleChange}
+                        className="w-5 h-5 mt-0.5 accent-amber-600 rounded focus:ring-0 focus:outline-none cursor-pointer shrink-0"
+                      />
+                      <div>
+                        <label htmlFor="revelarAgendaOficial" className="font-extrabold text-slate-800 text-sm select-none cursor-pointer block">
+                          Publicar Agenda y Experiencias Oficiales
+                        </label>
+                        <p className="text-[10px] text-slate-600 mt-0.5">
+                          Muestra en la web las tarjetas creadas en <em>Actividades</em> y <em>Experiencias</em> en lugar del modo expectativa.
+                        </p>
+                      </div>
                     </div>
                   </div>
 
@@ -2314,6 +2391,73 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                           className="w-full bg-white border border-slate-200 focus:border-blue-900 rounded-xl px-4 py-2.5 text-slate-800 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-900/10 transition-all"
                         />
                         <span className="text-[10px] text-slate-400">Titular verificado para emisión de boletas y transferencias BAC.</span>
+                      </div>
+
+                      {/* Nombre del Banco */}
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label className="text-xs font-bold text-slate-700 block" htmlFor="bancoNombre">
+                          Banco y Tipo de Cuenta Oficial
+                        </label>
+                        <input
+                          id="bancoNombre"
+                          name="bancoNombre"
+                          type="text"
+                          value={config.bancoNombre || 'BAC Credomatic Monetaria'}
+                          onChange={handleConfigChange}
+                          placeholder="BAC Credomatic Monetaria"
+                          className="w-full bg-white border border-slate-200 focus:border-blue-900 rounded-xl px-4 py-2.5 text-slate-800 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-900/10 transition-all"
+                        />
+                      </div>
+
+                      {/* Tarifas de Paquetes Adicionales */}
+                      <div className="sm:col-span-2 pt-3 border-t border-slate-200/70">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 mb-3">
+                          Tarifas de Paquetes Adicionales (Landing Pública)
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-700 block" htmlFor="tarifaHotel">
+                              Hospedaje / Hotel (Q)
+                            </label>
+                            <input
+                              id="tarifaHotel"
+                              name="tarifaHotel"
+                              type="number"
+                              min="0"
+                              value={config.tarifaHotel !== undefined ? config.tarifaHotel : 400}
+                              onChange={handleConfigChange}
+                              className="w-full bg-white border border-slate-200 focus:border-blue-900 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-700 block" htmlFor="tarifaCultural">
+                              Actividad Cultural (Q)
+                            </label>
+                            <input
+                              id="tarifaCultural"
+                              name="tarifaCultural"
+                              type="number"
+                              min="0"
+                              value={config.tarifaCultural !== undefined ? config.tarifaCultural : 150}
+                              onChange={handleConfigChange}
+                              className="w-full bg-white border border-slate-200 focus:border-blue-900 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-700 block" htmlFor="tarifaFamiliar">
+                              Acompañante / Familiar (Q)
+                            </label>
+                            <input
+                              id="tarifaFamiliar"
+                              name="tarifaFamiliar"
+                              type="number"
+                              min="0"
+                              value={config.tarifaFamiliar !== undefined ? config.tarifaFamiliar : 450}
+                              onChange={handleConfigChange}
+                              className="w-full bg-white border border-slate-200 focus:border-blue-900 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800"
+                            />
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2525,6 +2669,32 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
             {/* Actividades Culturales Sub-Tab */}
             {activeConfigTab === 'actividades' && (
               <div className="space-y-6 pt-2">
+                <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  config.revelarAgendaOficial
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}>
+                  <div className="text-xs font-semibold">
+                    <span className="font-black uppercase tracking-wider mr-2">
+                      {config.revelarAgendaOficial ? '✅ Visible en la Web' : '🔒 Modo Sorpresa Activo'}
+                    </span>
+                    {config.revelarAgendaOficial
+                      ? 'Estas actividades se están mostrando en /#/convencion.'
+                      : 'La web muestra tarjetas de expectativa hasta que actives la publicación oficial.'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleRevelarAgenda}
+                    className={`px-3.5 py-2 rounded-xl text-[11px] font-black transition-all cursor-pointer shrink-0 ${
+                      config.revelarAgendaOficial
+                        ? 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-amber-600 text-white hover:bg-amber-700'
+                    }`}
+                  >
+                    {config.revelarAgendaOficial ? 'Ocultar (Modo Sorpresa)' : 'Publicar en la Web'}
+                  </button>
+                </div>
+
                 <div className="flex justify-between items-center">
                   <div>
                     <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">Actividades Culturales y Sociales</h3>
@@ -2594,6 +2764,32 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
             {/* Experiencias Únicas Sub-Tab */}
             {activeConfigTab === 'experiencias' && (
               <div className="space-y-6 pt-2">
+                <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  config.revelarAgendaOficial
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}>
+                  <div className="text-xs font-semibold">
+                    <span className="font-black uppercase tracking-wider mr-2">
+                      {config.revelarAgendaOficial ? '✅ Visible en la Web' : '🔒 Modo Sorpresa Activo'}
+                    </span>
+                    {config.revelarAgendaOficial
+                      ? 'Estas experiencias se están mostrando en /#/convencion.'
+                      : 'La web muestra tarjetas de expectativa hasta que actives la publicación oficial.'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleRevelarAgenda}
+                    className={`px-3.5 py-2 rounded-xl text-[11px] font-black transition-all cursor-pointer shrink-0 ${
+                      config.revelarAgendaOficial
+                        ? 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-amber-600 text-white hover:bg-amber-700'
+                    }`}
+                  >
+                    {config.revelarAgendaOficial ? 'Ocultar (Modo Sorpresa)' : 'Publicar en la Web'}
+                  </button>
+                </div>
+
                 <div className="flex justify-between items-center">
                   <div>
                     <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">Experiencias Únicas de la Convención</h3>
