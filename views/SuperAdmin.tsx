@@ -4737,66 +4737,117 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 md:px-8 py-8 animate-in fade-in duration-700">
-      <header className="mb-7 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/70">
-        <div className="space-y-1.5 min-w-0">
-          {/* Breadcrumb + Rol real desde rolesConfig */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
-            <span className="bg-amber-400/20 text-blue-950 border border-amber-400/50 text-[10px] font-black px-3 py-0.5 rounded-full uppercase tracking-wider">
-              {currentRoleLabel}
-            </span>
-            {currentModuleMeta && (
-              <>
-                <span className="text-slate-300">/</span>
-                <span className="text-slate-500">{currentModuleMeta.category}</span>
-                <span className="text-slate-300">/</span>
-                <span className="text-blue-900 font-black truncate">{currentModuleMeta.label}</span>
-              </>
-            )}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">
-            {currentModuleMeta?.label || 'Panel de Gestión de Módulos'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium truncate max-w-2xl">
-            {currentModuleMeta?.description || 'Gestiona las actividades, finanzas, actas y beneficios del club en un solo lugar.'}
-          </p>
-        </div>
+      {(() => {
+        const HeaderIcon = currentModuleMeta?.icon || Grid;
+        const activeBadge = moduleBadges[activeTab] || 0;
+        const categoryAccent: Record<string, string> = {
+          'Principal': 'from-blue-950 via-blue-900 to-indigo-900',
+          'Presidencia': 'from-slate-950 via-blue-950 to-indigo-950',
+          'Secretaría': 'from-indigo-950 via-blue-950 to-slate-900',
+          'Tesorería': 'from-emerald-950 via-teal-900 to-slate-950',
+          'Comité de Mercadeo': 'from-amber-900 via-orange-900 to-slate-950',
+          'Comité de Afiliación': 'from-blue-950 via-indigo-900 to-violet-950',
+          'Comité de Servicio': 'from-cyan-950 via-blue-950 to-slate-900',
+          'Comité de Patrimonio': 'from-slate-900 via-amber-950 to-slate-950',
+          'Comité de Gestión': 'from-blue-950 via-slate-900 to-amber-950'
+        };
+        const gradientClass = categoryAccent[currentModuleMeta?.category || 'Principal'] || categoryAccent['Principal'];
 
-        {/* Paleta Rápida Ctrl+K + Centro de Integraciones */}
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={openCommandPalette}
-            className="flex items-center justify-between gap-3 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-500 hover:text-blue-950 px-3.5 py-2.5 rounded-2xl text-xs font-bold shadow-sm hover:shadow transition-all cursor-pointer w-full sm:w-64"
-            title="Buscar y saltar rápidamente a cualquier módulo (Ctrl+K)"
-          >
-            <span className="flex items-center gap-2 truncate">
-              <Search size={14} className="text-slate-400 shrink-0" />
-              <span className="truncate">Ir rápido a un módulo...</span>
-            </span>
-            <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-black text-slate-500 bg-slate-100 border border-slate-200 rounded-md shrink-0">
-              <Command size={10} />K
-            </kbd>
-          </button>
+        return (
+          <header className={`mb-7 relative overflow-hidden rounded-[2rem] bg-gradient-to-br ${gradientClass} text-white shadow-xl border border-white/10 transition-all duration-500`}>
+            {/* Franja dorada superior */}
+            <div className="h-1 w-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500" />
 
-          {(user.rol === UserRole.SUPER_ADMIN || user.rol === UserRole.SECRETARIO) && (
-            <button
-              type="button"
-              onClick={() => {
-                setGeminiApiKeyInput(geminiService.getApiKey());
-                setShowApisModal(true);
-              }}
-              className="flex items-center justify-center space-x-2 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 hover:text-blue-950 font-extrabold px-4 py-2.5 rounded-2xl text-xs shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer shrink-0"
-              title="Estado de integraciones: Gemini IA, CyberSource/BAC, Gmail, Telegram y Firebase"
-            >
-              <div className="w-5 h-5 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-xs">
-                <Sparkles size={11} className="text-amber-300" />
+            {/* Luces ambientales animadas */}
+            <div className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-amber-400/15 blur-3xl animate-pulse" />
+            <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-blue-400/15 blur-3xl" />
+
+            <div className="relative z-10 p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              {/* Identidad dinámica del módulo (se anima en cada cambio de pestaña) */}
+              <div
+                key={activeTab}
+                className="flex items-start sm:items-center gap-4 min-w-0 animate-in fade-in slide-in-from-bottom-2 duration-300"
+              >
+                <div className="relative shrink-0">
+                  <div className="w-13 h-13 sm:w-16 sm:h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-lg text-amber-300">
+                    <HeaderIcon size={28} />
+                  </div>
+                  {activeBadge > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-md border-2 border-blue-950 animate-bounce">
+                      {activeBadge > 99 ? '99+' : activeBadge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  {/* Tipo de acceso + Breadcrumb de ubicación */}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                    <span className="inline-flex items-center gap-1.5 bg-amber-400 text-blue-950 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow-xs">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-ping" />
+                      Acceso {currentRoleLabel}
+                    </span>
+                    <span className="text-white/30">›</span>
+                    <span className="inline-flex items-center gap-1.5 text-blue-100/90 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider">
+                      {currentModuleMeta?.category || 'Panel General'}
+                    </span>
+                    {activeBadge > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-rose-200 bg-rose-500/25 border border-rose-400/40 px-2.5 py-0.5 rounded-full">
+                        {activeBadge} {activeBadge === 1 ? 'pendiente' : 'pendientes'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Título dinámico del módulo */}
+                  <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight truncate">
+                    {currentModuleMeta?.label || 'Panel de Gestión de Módulos'}
+                  </h1>
+
+                  {/* Descripción puntual del panel activo */}
+                  <p className="text-xs sm:text-sm text-blue-100/85 font-medium max-w-2xl leading-snug">
+                    {currentModuleMeta?.description || 'Gestiona las actividades, finanzas, actas y beneficios del club en un solo lugar.'}
+                  </p>
+                </div>
               </div>
-              <span>Integraciones</span>
-              <span className={`w-2 h-2 rounded-full ${geminiService.getApiKey() ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
-            </button>
-          )}
-        </div>
-      </header>
+
+              {/* Paleta Rápida Ctrl+K + Centro de Integraciones */}
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={openCommandPalette}
+                  className="flex items-center justify-between gap-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-blue-50 px-3.5 py-2.5 rounded-2xl text-xs font-bold shadow-sm transition-all cursor-pointer w-full sm:w-60"
+                  title="Buscar y saltar rápidamente a cualquier módulo (Ctrl+K)"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Search size={14} className="text-amber-300 shrink-0" />
+                    <span className="truncate">Ir rápido a un módulo...</span>
+                  </span>
+                  <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-black text-blue-100 bg-white/10 border border-white/20 rounded-md shrink-0">
+                    <Command size={10} />K
+                  </kbd>
+                </button>
+
+                {(user.rol === UserRole.SUPER_ADMIN || user.rol === UserRole.SECRETARIO) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGeminiApiKeyInput(geminiService.getApiKey());
+                      setShowApisModal(true);
+                    }}
+                    className="flex items-center justify-center space-x-2 bg-white hover:bg-amber-50 text-blue-950 font-black px-4 py-2.5 rounded-2xl text-xs shadow-md hover:shadow-lg transition-all active:scale-95 cursor-pointer shrink-0"
+                    title="Estado de integraciones: Gemini IA, CyberSource/BAC, Gmail, Telegram y Firebase"
+                  >
+                    <div className="w-5 h-5 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-xs">
+                      <Sparkles size={11} className="text-amber-300" />
+                    </div>
+                    <span>Integraciones</span>
+                    <span className={`w-2 h-2 rounded-full ${geminiService.getApiKey() ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+        );
+      })()}
 
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Navigation Sidebar (Colapsable en Escritorio) */}
