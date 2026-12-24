@@ -101,13 +101,19 @@ import {
   CheckCircle2,
   ExternalLink,
   Eye,
-  Copy
+  Copy,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Command
 } from 'lucide-react';
 import { getSafeAvatarUrl, handleAvatarError } from '../utils/imageFallback';
 import { generateActaPDF, generateActaCode, generateReciboPagoPDF, generateAgendaPDF } from '../utils/pdfGenerator';
 import { FormattedActa } from '../components/FormattedActa';
 import { compressImageFile, validateImageFile } from '../utils/imageCompressor';
 import { lazyWithRetry } from '../utils/lazyRetry';
+import { ALL_APP_MODULES, AppModule } from '../config/modules';
+import { cybersourceService } from '../services/cybersourceService';
+import { DEFAULT_GOOGLE_SCRIPT_URL } from '../services/gmailService';
 
 // Lazy loading sub-tabs to reduce SuperAdmin bundle size and improve load times
 const ParqueoManager = lazyWithRetry(() => import('../components/ParqueoManager').then(m => ({ default: m.ParqueoManager })), 'AdminParqueo');
@@ -138,77 +144,56 @@ const TabLoadingFallback: React.FC = () => (
 );
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell } from 'recharts';
 
-const CATEGORIAS_MODULOS = [
-  {
-    category: 'Principal',
-    items: [
-      { id: 'resumen', label: 'Resumen General', icon: TrendingUp },
-      { id: 'asignacion_funciones', label: 'Control de Contraseñas y Funciones', icon: Settings }
-    ]
-  },
-  {
-    category: 'Presidencia',
-    items: [
-      { id: 'presidencia', label: 'Gestión de Solicitudes', icon: Layers },
-      { id: 'agendas_reunion', label: 'Agendas de Reunión', icon: FileText },
-      { id: 'ranking_lionistico', label: 'Ranking Lionístico', icon: Trophy }
-    ]
-  },
-  {
-    category: 'Secretaría',
-    items: [
-      { id: 'actas', label: 'Libro de Actas', icon: FileText },
-      { id: 'comisiones', label: 'Gestión de Comisiones', icon: Briefcase },
-      { id: 'archivo_solicitudes_secretaria', label: 'Biblioteca de Solicitudes', icon: Archive }
-    ]
-  },
-  {
-    category: 'Comité de Mercadeo',
-    items: [
-      { id: 'calendario', label: 'Actividades', icon: Calendar },
-      { id: 'beneficios', label: 'Beneficios a Socios', icon: Award }
-    ]
-  },
-  {
-    category: 'Tesorería',
-    items: [
-      { id: 'cuotas', label: 'Control de Cuotas', icon: CreditCard },
-      { id: 'nevera_admin', label: 'Control de Nevera / Bar', icon: Refrigerator },
-      { id: 'parqueo', label: 'Gestión de Parqueo', icon: Car },
-      { id: 'donaciones', label: 'Donaciones Recibidas', icon: Gift },
-      { id: 'presupuestos', label: 'Presupuestos y Cuentas', icon: DollarSign }
-    ]
-  },
-  {
-    category: 'Comité de Afiliación',
-    items: [
-      { id: 'socios', label: 'Gestión de Socios', icon: Users },
-      { id: 'afiliacion', label: 'Propuestas de Socios', icon: UserCheck }
-    ]
-  },
-  {
-    category: 'Comité de Servicio',
-    items: [
-      { id: 'minutas', label: 'Minutas de Comisiones', icon: FileText },
-      { id: 'requerimientos_actividades', label: 'Requerimientos de Actividad', icon: ClipboardList }
-    ]
-  },
-  {
-    category: 'Comité de Patrimonio',
-    items: [
-      { id: 'inventario', label: 'Inventario', icon: Archive },
-      { id: 'galeria_admin', label: 'Galería & Museo', icon: Crown },
-      { id: 'linea_tiempo_admin', label: 'Línea de Tiempo', icon: Clock }
-    ]
-  },
-  {
-    category: 'Comité de Gestión',
-    items: [
-      { id: 'convencion_admin', label: 'Gestión Convención', icon: Award },
-      { id: 'agenda_contactos', label: 'Agenda de Contactos', icon: BookUser }
-    ]
-  }
+const MODULE_ICON_MAP: Record<string, any> = {
+  resumen: TrendingUp,
+  asignacion_funciones: Settings,
+  presidencia: Layers,
+  agendas_reunion: FileText,
+  ranking_lionistico: Trophy,
+  actas: FileText,
+  comisiones: Briefcase,
+  archivo_solicitudes_secretaria: Archive,
+  calendario: Calendar,
+  beneficios: Award,
+  cuotas: CreditCard,
+  nevera_admin: Refrigerator,
+  parqueo: Car,
+  donaciones: Gift,
+  presupuestos: DollarSign,
+  socios: Users,
+  afiliacion: UserCheck,
+  minutas: FileText,
+  requerimientos_actividades: ClipboardList,
+  inventario: Archive,
+  galeria_admin: Crown,
+  linea_tiempo_admin: Clock,
+  convencion_admin: Award,
+  agenda_contactos: BookUser
+};
+
+const CATEGORY_ORDER: AppModule['category'][] = [
+  'Principal',
+  'Presidencia',
+  'Secretaría',
+  'Comité de Mercadeo',
+  'Tesorería',
+  'Comité de Afiliación',
+  'Comité de Servicio',
+  'Comité de Patrimonio',
+  'Comité de Gestión'
 ];
+
+// Fuente única de verdad derivada de config/modules.ts
+const CATEGORIAS_MODULOS = CATEGORY_ORDER.map(category => ({
+  category,
+  items: ALL_APP_MODULES.filter(m => m.category === category).map(m => ({
+    id: m.id as TabType,
+    label: m.label,
+    description: m.description || '',
+    category: m.category,
+    icon: MODULE_ICON_MAP[m.id] || Grid
+  }))
+})).filter(group => group.items.length > 0);
 
 const TEMA_COLOR_MAP: { [key: string]: 'blue' | 'emerald' | 'purple' | 'amber' | 'indigo' | 'orange' } = {
   abiertas: 'emerald',
@@ -248,7 +233,7 @@ const THEME_ACCENTS: {
     border: 'border-amber-200',
     bg: 'bg-amber-50/50',
     text: 'text-amber-600',
-    badge: 'bg-amber-50 text-amber-750 border-amber-200'
+    badge: 'bg-amber-50 text-amber-700 border-amber-200'
   },
   indigo: {
     border: 'border-indigo-200',
@@ -269,7 +254,7 @@ interface SuperAdminProps {
   onUpdateUser?: (user: Socio) => void;
 }
 
-type TabType = 'resumen' | 'socios' | 'calendario' | 'cuotas' | 'nevera_admin' | 'actas' | 'donaciones' | 'beneficios' | 'parqueo' | 'presupuestos' | 'comisiones' | 'minutas' | 'afiliacion' | 'inventario' | 'galeria_admin' | 'linea_tiempo_admin' | 'agenda_contactos' | 'presidencia' | 'agendas_reunion' | 'ranking_lionistico' | 'asignacion_funciones' | 'convencion_admin' | 'archivo_solicitudes_secretaria';
+type TabType = 'resumen' | 'socios' | 'calendario' | 'cuotas' | 'nevera_admin' | 'actas' | 'donaciones' | 'beneficios' | 'parqueo' | 'presupuestos' | 'comisiones' | 'minutas' | 'requerimientos_actividades' | 'afiliacion' | 'inventario' | 'galeria_admin' | 'linea_tiempo_admin' | 'agenda_contactos' | 'presidencia' | 'agendas_reunion' | 'ranking_lionistico' | 'asignacion_funciones' | 'convencion_admin' | 'archivo_solicitudes_secretaria';
 
 const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
   const { showAlert, showConfirm } = useModal();
@@ -279,28 +264,32 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
     showAlert("Notificación", msg);
   };
 
-  // Dynamic Tab Access based on Role Configuration
+  // Nombre real del rol desde rolesConfig (soporta roles personalizados)
+  const currentRoleLabel = useMemo(() => {
+    const matched = rolesConfig.find(r => r.id === user.rol);
+    if (matched?.label) return matched.label;
+    switch (user.rol) {
+      case UserRole.SUPER_ADMIN: return 'Super Administrador';
+      case UserRole.TESORERO: return 'Tesorero';
+      case UserRole.SECRETARIO: return 'Secretario';
+      case UserRole.PRESIDENTE_AFILIACION: return 'Presidente de Afiliación';
+      case UserRole.ASESOR_SERVICIOS: return 'Asesor de Servicios';
+      default: return String(user.rol || 'Socio').replace(/_/g, ' ');
+    }
+  }, [user.rol, rolesConfig]);
+
+  // Dynamic Tab Access based on Role Configuration (fallback derivado de ALL_APP_MODULES)
   const allowedTabs = useMemo(() => {
     const matchedConfig = rolesConfig.find(r => r.id === user.rol);
     if (matchedConfig) {
       return matchedConfig.allowedTabs || [];
     }
-
-    // Fallback switch check
-    switch (user.rol) {
-      case UserRole.SUPER_ADMIN:
-        return ['resumen', 'socios', 'calendario', 'cuotas', 'nevera_admin', 'actas', 'donaciones', 'beneficios', 'parqueo', 'presupuestos', 'comisiones', 'minutas', 'afiliacion', 'inventario', 'galeria_admin', 'linea_tiempo_admin', 'agenda_contactos', 'presidencia', 'agendas_reunion', 'ranking_lionistico', 'asignacion_funciones', 'convencion_admin', 'archivo_solicitudes_secretaria'];
-      case UserRole.TESORERO:
-        return ['resumen', 'socios', 'cuotas', 'nevera_admin', 'donaciones', 'parqueo', 'presupuestos', 'inventario', 'galeria_admin', 'linea_tiempo_admin'];
-      case UserRole.SECRETARIO:
-        return ['resumen', 'socios', 'calendario', 'actas', 'comisiones', 'minutas', 'agenda_contactos', 'presidencia', 'agendas_reunion', 'ranking_lionistico', 'archivo_solicitudes_secretaria'];
-      case UserRole.ASESOR_SERVICIOS:
-        return ['socios', 'calendario', 'beneficios', 'minutas'];
-      case UserRole.PRESIDENTE_AFILIACION:
-        return ['resumen', 'socios', 'calendario', 'cuotas', 'actas', 'donaciones', 'beneficios', 'parqueo', 'presupuestos', 'comisiones', 'minutas', 'afiliacion', 'agenda_contactos', 'presidencia', 'agendas_reunion', 'ranking_lionistico', 'archivo_solicitudes_secretaria'];
-      default:
-        return [];
+    if (user.rol === UserRole.SUPER_ADMIN) {
+      return ALL_APP_MODULES.map(m => m.id);
     }
+    return ALL_APP_MODULES
+      .filter(m => m.defaultRoles?.includes(user.rol))
+      .map(m => m.id);
   }, [user.rol, rolesConfig]);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -314,6 +303,7 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
   }, [searchParams, user.rol]);
 
   const setActiveTab = (tab: TabType) => {
+    if (!tab) return;
     setSearchParams(prev => {
       prev.set('tab', tab);
       return prev;
@@ -322,35 +312,141 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
   };
 
   useEffect(() => {
-    sessionStorage.setItem('super_admin_active_tab', activeTab);
+    if (activeTab) {
+      sessionStorage.setItem('super_admin_active_tab', activeTab);
+    }
   }, [activeTab]);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<string | null>('Principal');
   const [moduleSearchQuery, setModuleSearchQuery] = useState('');
-  const [headerQuickSearch, setHeaderQuickSearch] = useState('');
-  const [isHeaderSearchOpen, setIsHeaderSearchOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [commandSelectedIndex, setCommandSelectedIndex] = useState(0);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
   const [showApisModal, setShowApisModal] = useState(false);
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState(() => geminiService.getApiKey());
 
-  const quickJumpModules = useMemo(() => {
-    const q = headerQuickSearch.trim().toLowerCase();
-    if (!q) return [];
-    const results: Array<{ id: TabType; label: string; category: string; icon: any }> = [];
-    CATEGORIAS_MODULOS.forEach(group => {
-      group.items.forEach(item => {
-        if (!allowedTabs.includes(item.id)) return;
-        if (
-          item.label.toLowerCase().includes(q) ||
-          group.category.toLowerCase().includes(q) ||
-          item.id.toLowerCase().includes(q)
-        ) {
-          results.push({ id: item.id, label: item.label, category: group.category, icon: item.icon });
-        }
-      });
+  // Sidebar colapsable (modo escritorio amplio)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('admin_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed(prev => {
+      const next = !prev;
+      safeSetItem('admin_sidebar_collapsed', String(next));
+      return next;
     });
-    return results.slice(0, 8);
-  }, [headerQuickSearch, allowedTabs]);
+  };
+
+  // Favoritos fijados por usuario
+  const favStorageKey = `admin_fav_modules_${user.id || user.correo || 'default'}`;
+  const recentStorageKey = `admin_recent_modules_${user.id || user.correo || 'default'}`;
+
+  const [favoriteModules, setFavoriteModules] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [recentModules, setRecentModules] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(recentStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const toggleFavoriteModule = (tabId: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setFavoriteModules(prev => {
+      const next = prev.includes(tabId)
+        ? prev.filter(id => id !== tabId)
+        : [tabId, ...prev].slice(0, 8);
+      safeSetItem(favStorageKey, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!activeTab || activeTab === 'resumen') return;
+    setRecentModules(prev => {
+      const next = [activeTab, ...prev.filter(id => id !== activeTab)].slice(0, 5);
+      safeSetItem(recentStorageKey, JSON.stringify(next));
+      return next;
+    });
+  }, [activeTab, recentStorageKey]);
+
+  const allFlatModules = useMemo(() => CATEGORIAS_MODULOS.flatMap(g => g.items), []);
+
+  const currentModuleMeta = useMemo(
+    () => allFlatModules.find(m => m.id === activeTab) || null,
+    [allFlatModules, activeTab]
+  );
+
+  // Resultados de la paleta rápida Ctrl+K (busca en nombre, categoría, descripción e id)
+  const commandPaletteResults = useMemo(() => {
+    const allowedList = allFlatModules.filter(item => allowedTabs.includes(item.id));
+    const q = commandQuery.trim().toLowerCase();
+    if (!q) {
+      // Sin búsqueda: mostrar favoritos primero, luego recientes, luego el resto
+      const priorityIds = Array.from(new Set([...favoriteModules, ...recentModules]));
+      const prioritized = priorityIds
+        .map(id => allowedList.find(m => m.id === id))
+        .filter(Boolean) as typeof allowedList;
+      const others = allowedList.filter(m => !priorityIds.includes(m.id));
+      return [...prioritized, ...others].slice(0, 12);
+    }
+    return allowedList.filter(item =>
+      item.label.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q) ||
+      (item.description || '').toLowerCase().includes(q) ||
+      item.id.toLowerCase().includes(q)
+    ).slice(0, 12);
+  }, [allFlatModules, allowedTabs, commandQuery, favoriteModules, recentModules]);
+
+  useEffect(() => {
+    setCommandSelectedIndex(0);
+  }, [commandQuery, isCommandPaletteOpen]);
+
+  // Atajo global Ctrl+K / Cmd+K y Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen(prev => {
+          const next = !prev;
+          if (next) {
+            setCommandQuery('');
+            setTimeout(() => commandInputRef.current?.focus(), 40);
+          }
+          return next;
+        });
+      } else if (e.key === 'Escape') {
+        if (isCommandPaletteOpen) setIsCommandPaletteOpen(false);
+        if (isMobileMenuOpen) setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCommandPaletteOpen, isMobileMenuOpen]);
+
+  const openCommandPalette = () => {
+    setCommandQuery('');
+    setIsCommandPaletteOpen(true);
+    setTimeout(() => commandInputRef.current?.focus(), 40);
+  };
 
   // Filtrar categorías y expandir dinámicamente si hay búsqueda
   const filteredCategorias = useMemo(() => {
@@ -359,7 +455,8 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
     return CATEGORIAS_MODULOS.map(group => {
       const matchedItems = group.items.filter(item => 
         item.label.toLowerCase().includes(queryStr) || 
-        group.category.toLowerCase().includes(queryStr)
+        group.category.toLowerCase().includes(queryStr) ||
+        (item.description || '').toLowerCase().includes(queryStr)
       );
       return {
         ...group,
@@ -368,20 +465,9 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
     }).filter(group => group.items.length > 0);
   }, [moduleSearchQuery]);
 
-  // Auto-expand category based on activeTab
+  // Auto-expand category based on activeTab (derivado directamente de CATEGORIAS_MODULOS)
   useEffect(() => {
-    const groups = [
-      { category: 'Principal', items: ['resumen', 'asignacion_funciones'] },
-      { category: 'Presidencia', items: ['presidencia', 'agendas_reunion', 'ranking_lionistico'] },
-      { category: 'Secretaría', items: ['actas', 'comisiones', 'archivo_solicitudes_secretaria'] },
-      { category: 'Comité de Mercadeo', items: ['calendario', 'beneficios'] },
-      { category: 'Tesorería', items: ['cuotas', 'nevera_admin', 'parqueo', 'donaciones', 'presupuestos'] },
-      { category: 'Comité de Afiliación', items: ['socios', 'afiliacion'] },
-      { category: 'Comité de Servicio', items: ['minutas'] },
-      { category: 'Comité de Patrimonio', items: ['inventario', 'galeria_admin', 'linea_tiempo_admin'] },
-      { category: 'Comité de Gestión', items: ['agenda_contactos'] }
-    ];
-    const currentGroup = groups.find(g => g.items.includes(activeTab));
+    const currentGroup = CATEGORIAS_MODULOS.find(g => g.items.some(i => i.id === activeTab));
     if (currentGroup) {
       setExpandedCategory(currentGroup.category);
     }
@@ -394,9 +480,9 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
       case 'actas':
       case 'calendario':
       case 'donaciones':
-        return 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-orange-500/20 scale-102';
+        return 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-orange-500/20 scale-[1.02]';
       default:
-        return 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white shadow-md shadow-blue-900/20 scale-102';
+        return 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white shadow-md shadow-blue-900/20 scale-[1.02]';
     }
   };
 
@@ -412,7 +498,7 @@ const SuperAdmin: React.FC<SuperAdminProps> = ({ user, onUpdateUser }) => {
   };
 
   useEffect(() => {
-    if (!allowedTabs.includes(activeTab)) {
+    if (allowedTabs.length > 0 && !allowedTabs.includes(activeTab)) {
       setActiveTab(allowedTabs[0] as TabType);
     }
   }, [allowedTabs, activeTab]);
@@ -4540,6 +4626,28 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
     return { total, directiva, alDia, enMora, inactivos, activos, pendientesValidacion };
   }, [socios]);
 
+  // Badges vivos de pendientes por módulo (calculados en memoria desde ClubDataContext)
+  const moduleBadges = useMemo<Record<string, number>>(() => {
+    const pendingSolicitudes = (dbSolicitudes || []).filter(
+      s => !s.archivada && (!s.estado || s.estado === 'Pendiente' || s.estado === 'En Revisión')
+    ).length;
+    const pendingPropuestas = (propuestas || []).filter(
+      p => p.estado === 'Pendiente' || p.estado === 'En Revisión' || p.estado === 'En Evaluación'
+    ).length;
+    const pendingVoluntarios = (dbVoluntarios || []).filter(v => v.estado === 'Pendiente').length;
+    const pendingSalon = (dbSolicitudes || []).filter(
+      s => s.tipo === 'salon' && !s.archivada && s.estado === 'Pendiente'
+    ).length;
+
+    return {
+      presidencia: pendingSolicitudes,
+      afiliacion: pendingPropuestas,
+      socios: socioMetrics.pendientesValidacion,
+      calendario: pendingVoluntarios + pendingSalon,
+      cuotas: socioMetrics.enMora
+    };
+  }, [dbSolicitudes, propuestas, dbVoluntarios, socioMetrics.pendientesValidacion, socioMetrics.enMora]);
+
   const getSocioWhatsAppUrl = (socio: Socio) => {
     if (!socio.telefono) return null;
     const cleanDigits = socio.telefono.replace(/\D/g, '');
@@ -4629,212 +4737,292 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 md:px-8 py-8 animate-in fade-in duration-700">
-      <header className="mb-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <span className="bg-yellow-500 text-blue-900 text-xs font-black px-4 py-1.5 rounded-full uppercase tracking-widest animate-pulse">
-            Acceso {
-              user.rol === UserRole.SUPER_ADMIN ? 'Super Administrador' :
-              user.rol === UserRole.TESORERO ? 'Tesorero' :
-              user.rol === UserRole.SECRETARIO ? 'Secretario' : 
-              user.rol === UserRole.PRESIDENTE_AFILIACION ? 'Presidente de Afiliación' : 'Asesor de Servicios'
-            }
-          </span>
-          <h1 className="text-5xl font-black text-blue-900 tracking-tight mt-3">Panel de Gestión de Módulos</h1>
-          <p className="text-lg text-slate-500 mt-2">Gestiona las actividades, finanzas, actas y beneficios del club en un solo lugar.</p>
-        </div>
-
-        {/* Quick Module Search + Action button for APIs & Integrations */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
-          <div className="relative w-full sm:w-72">
-            <Search size={15} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={headerQuickSearch}
-              onFocus={() => setIsHeaderSearchOpen(true)}
-              onBlur={() => setTimeout(() => setIsHeaderSearchOpen(false), 180)}
-              onChange={(e) => {
-                setHeaderQuickSearch(e.target.value);
-                setIsHeaderSearchOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && quickJumpModules.length > 0) {
-                  e.preventDefault();
-                  navigate(`/admin?tab=${quickJumpModules[0].id}`);
-                  setHeaderQuickSearch('');
-                  setIsHeaderSearchOpen(false);
-                } else if (e.key === 'Escape') {
-                  setHeaderQuickSearch('');
-                  setIsHeaderSearchOpen(false);
-                }
-              }}
-              placeholder="Ir rápido a un módulo..."
-              className="w-full pl-10 pr-8 py-3 bg-white border border-slate-200/90 rounded-2xl text-xs sm:text-sm font-bold text-slate-700 placeholder:text-slate-400 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-900 focus:border-transparent transition-all"
-            />
-            {headerQuickSearch && (
-              <button
-                type="button"
-                onClick={() => setHeaderQuickSearch('')}
-                className="absolute right-3 top-3 p-1 text-slate-400 hover:text-slate-600 rounded-md"
-              >
-                <XIcon size={13} />
-              </button>
-            )}
-            {isHeaderSearchOpen && headerQuickSearch.trim() !== '' && (
-              <div className="absolute right-0 left-0 mt-2 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden divide-y divide-slate-100">
-                {quickJumpModules.length === 0 ? (
-                  <div className="p-4 text-center text-xs font-semibold text-slate-400">
-                    Sin módulos coincidentes
-                  </div>
-                ) : (
-                  quickJumpModules.map(mod => {
-                    const ModIcon = mod.icon;
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          navigate(`/admin?tab=${mod.id}`);
-                          setHeaderQuickSearch('');
-                          setIsHeaderSearchOpen(false);
-                        }}
-                        className="w-full px-4 py-2.5 flex items-center justify-between hover:bg-blue-50/70 transition-colors text-left cursor-pointer"
-                      >
-                        <div className="flex items-center space-x-2.5 min-w-0">
-                          <ModIcon size={15} className="text-blue-900 shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-extrabold text-slate-800 truncate">{mod.label}</p>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">{mod.category}</p>
-                          </div>
-                        </div>
-                        <ChevronRight size={14} className="text-slate-300 shrink-0" />
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+      <header className="mb-7 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/70">
+        <div className="space-y-1.5 min-w-0">
+          {/* Breadcrumb + Rol real desde rolesConfig */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
+            <span className="bg-amber-400/20 text-blue-950 border border-amber-400/50 text-[10px] font-black px-3 py-0.5 rounded-full uppercase tracking-wider">
+              {currentRoleLabel}
+            </span>
+            {currentModuleMeta && (
+              <>
+                <span className="text-slate-300">/</span>
+                <span className="text-slate-500">{currentModuleMeta.category}</span>
+                <span className="text-slate-300">/</span>
+                <span className="text-blue-900 font-black truncate">{currentModuleMeta.label}</span>
+              </>
             )}
           </div>
+          <h1 className="text-2xl sm:text-3xl font-black text-blue-950 tracking-tight">
+            {currentModuleMeta?.label || 'Panel de Gestión de Módulos'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 font-medium truncate max-w-2xl">
+            {currentModuleMeta?.description || 'Gestiona las actividades, finanzas, actas y beneficios del club en un solo lugar.'}
+          </p>
+        </div>
+
+        {/* Paleta Rápida Ctrl+K + Centro de Integraciones */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            className="flex items-center justify-between gap-3 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-500 hover:text-blue-950 px-3.5 py-2.5 rounded-2xl text-xs font-bold shadow-sm hover:shadow transition-all cursor-pointer w-full sm:w-64"
+            title="Buscar y saltar rápidamente a cualquier módulo (Ctrl+K)"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search size={14} className="text-slate-400 shrink-0" />
+              <span className="truncate">Ir rápido a un módulo...</span>
+            </span>
+            <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-black text-slate-500 bg-slate-100 border border-slate-200 rounded-md shrink-0">
+              <Command size={10} />K
+            </kbd>
+          </button>
 
           {(user.rol === UserRole.SUPER_ADMIN || user.rol === UserRole.SECRETARIO) && (
             <button
+              type="button"
               onClick={() => {
                 setGeminiApiKeyInput(geminiService.getApiKey());
                 setShowApisModal(true);
               }}
-              className="flex items-center justify-center space-x-2.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 hover:text-blue-950 font-extrabold px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
-              title="Configuración centralizada de APIs, Gemini IA e Integraciones"
+              className="flex items-center justify-center space-x-2 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 hover:text-blue-950 font-extrabold px-4 py-2.5 rounded-2xl text-xs shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer shrink-0"
+              title="Estado de integraciones: Gemini IA, CyberSource/BAC, Gmail, Telegram y Firebase"
             >
-              <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-xs">
-                <Sparkles size={13} className="text-amber-300 animate-pulse" />
+              <div className="w-5 h-5 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-xs">
+                <Sparkles size={11} className="text-amber-300" />
               </div>
-              <span>Integraciones & IA</span>
-              <span className={`w-2 h-2 rounded-full ${geminiService.getApiKey() ? 'bg-emerald-500 shadow-xs shadow-emerald-500/50' : 'bg-slate-300'}`}></span>
+              <span>Integraciones</span>
+              <span className={`w-2 h-2 rounded-full ${geminiService.getApiKey() ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
             </button>
           )}
         </div>
       </header>
 
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* Navigation Sidebar */}
-        <aside className="hidden lg:block w-[19rem] flex-shrink-0">
-          <nav className="bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-[2.5rem] p-5 shadow-md space-y-4 sticky top-28 max-h-[85vh] overflow-y-auto custom-scrollbar">
-            <div className="text-xs font-black text-slate-450 uppercase tracking-widest px-2 mb-2 flex items-center justify-between">
-              <span className="flex items-center">
-                <span className="w-2.5 h-2.5 rounded-full bg-yellow-500 mr-2 shadow-sm animate-pulse"></span>
-                Módulos
-              </span>
-              {moduleSearchQuery && (
-                <span className="text-[10px] text-blue-900 bg-blue-50 px-2 py-0.5 rounded-md font-bold">
-                  {filteredCategorias.reduce((acc, cat) => acc + cat.items.filter(item => allowedTabs.includes(item.id)).length, 0)} encontrados
-                </span>
-              )}
-            </div>
-
-            {/* Buscador de Módulos */}
-            <div className="relative px-1">
-              <Search size={14} className="absolute left-4 top-3 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar módulo..."
-                value={moduleSearchQuery}
-                onChange={(e) => setModuleSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-900 focus:bg-white focus:border-transparent transition-all shadow-inner"
-              />
-              {moduleSearchQuery && (
-                <button 
-                  onClick={() => setModuleSearchQuery('')}
-                  className="absolute right-3.5 top-2.5 p-1 text-slate-400 hover:text-slate-650 hover:bg-slate-100 rounded-md transition-all"
-                >
-                  <XIcon size={10} />
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              {filteredCategorias.map(group => {
-                const visibleItems = group.items.filter(tab => allowedTabs.includes(tab.id));
-                if (visibleItems.length === 0) return null;
-                
-                const isExpanded = moduleSearchQuery.trim() !== '' || expandedCategory === group.category;
-                
-                return (
-                  <div key={group.category} className="border border-slate-100/70 rounded-2xl overflow-hidden shadow-sm bg-white hover:border-slate-200/60 transition-all">
-                    <button
-                      onClick={() => setExpandedCategory(isExpanded ? null : group.category)}
-                      className={`w-full flex items-center justify-between px-4 py-3 transition-colors ${
-                        isExpanded ? 'bg-blue-50/40 border-b border-slate-100/10' : 'bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div 
-                        className="text-[11px] font-black text-slate-500 uppercase tracking-wider flex items-center whitespace-nowrap overflow-hidden text-ellipsis flex-1 pr-1"
-                        title={group.category}
-                      >
-                        <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full mr-2 transition-colors ${isExpanded ? 'bg-blue-900 shadow-sm shadow-blue-900/30' : 'bg-slate-300'}`}></span>
-                        {group.category}
-                      </div>
-                      <ChevronDown size={12} className={`text-slate-400 transition-transform duration-300 ${isExpanded ? 'rotate-180 text-blue-900' : ''}`} />
-                    </button>
-                    
-                    <div className={`transition-all duration-300 overflow-hidden ${isExpanded ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
-                      <div className="p-2 space-y-1 bg-slate-50/40">
-                        {visibleItems.map(tab => {
-                          const Icon = tab.icon;
-                          const active = activeTab === tab.id;
-                          return (
-                            <Link
-                              key={tab.id}
-                              to={`/admin?tab=${tab.id}`}
-                              className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold transition-all duration-200 group relative ${
-                                getTabStyles(tab.id, active)
-                              }`}
-                            >
-                              {active && (
-                                <span className="absolute left-0 top-1/4 bottom-1/4 w-1 bg-white rounded-r" />
-                              )}
-                              <Icon 
-                                size={15} 
-                                className={`transition-colors flex-shrink-0 ${
-                                  active 
-                                    ? 'text-white' 
-                                    : 'text-slate-400 group-hover:text-blue-900 group-hover:scale-105'
-                                }`} 
-                              />
-                              <span className="text-xs truncate text-left flex-1" title={tab.label}>{tab.label}</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              {filteredCategorias.length === 0 && (
-                <div className="text-center py-6 text-slate-400 text-xs italic">
-                  No se encontraron módulos
+      <div className="flex flex-col lg:flex-row gap-6">
+        {/* Navigation Sidebar (Colapsable en Escritorio) */}
+        <aside className={`hidden lg:block flex-shrink-0 transition-all duration-300 ${isSidebarCollapsed ? 'w-[4.75rem]' : 'w-[19rem]'}`}>
+          <nav className={`bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-[2rem] shadow-md sticky top-24 max-h-[85vh] overflow-y-auto custom-scrollbar transition-all ${isSidebarCollapsed ? 'p-2.5 space-y-3' : 'p-4 space-y-3.5'}`}>
+            {/* Cabecera Sidebar + Botón Colapsar */}
+            <div className={`flex items-center ${isSidebarCollapsed ? 'justify-center' : 'justify-between px-1'}`}>
+              {!isSidebarCollapsed && (
+                <div className="text-[11px] font-black text-slate-500 uppercase tracking-widest flex items-center">
+                  <span className="w-2 h-2 rounded-full bg-amber-400 mr-2"></span>
+                  Módulos
                 </div>
               )}
+              <button
+                type="button"
+                onClick={toggleSidebarCollapsed}
+                className="p-1.5 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-500 hover:text-blue-900 border border-slate-200/70 transition-colors cursor-pointer"
+                title={isSidebarCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral (más espacio)'}
+              >
+                {isSidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              </button>
             </div>
+
+            {/* Modo Colapsado: solo íconos con tooltip */}
+            {isSidebarCollapsed ? (
+              <div className="flex flex-col items-center space-y-1.5">
+                <button
+                  type="button"
+                  onClick={openCommandPalette}
+                  className="w-11 h-11 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-500 hover:text-blue-900 border border-slate-200/80 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Buscar módulo (Ctrl+K)"
+                >
+                  <Search size={16} />
+                </button>
+                <div className="w-8 border-t border-slate-100 my-1" />
+                {allFlatModules
+                  .filter(tab => allowedTabs.includes(tab.id))
+                  .map(tab => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    const badge = moduleBadges[tab.id] || 0;
+                    return (
+                      <Link
+                        key={tab.id}
+                        to={`/admin?tab=${tab.id}`}
+                        title={`${tab.label}${badge > 0 ? ` (${badge} pendientes)` : ''}`}
+                        className={`relative w-11 h-11 rounded-xl flex items-center justify-center transition-all ${
+                          active
+                            ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white shadow-md'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-blue-900'
+                        }`}
+                      >
+                        <Icon size={17} />
+                        {badge > 0 && (
+                          <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                            {badge > 99 ? '99+' : badge}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+              </div>
+            ) : (
+              <>
+                {/* Buscador local compacto */}
+                <div className="relative">
+                  <Search size={13} className="absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar lista..."
+                    value={moduleSearchQuery}
+                    onChange={(e) => setModuleSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-900/20 focus:bg-white transition-all"
+                  />
+                  {moduleSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setModuleSearchQuery('')}
+                      className="absolute right-2.5 top-2 p-0.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                    >
+                      <XIcon size={11} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Favoritos Fijados */}
+                {!moduleSearchQuery && favoriteModules.some(id => allowedTabs.includes(id)) && (
+                  <div className="space-y-1 bg-amber-50/50 border border-amber-200/60 rounded-2xl p-2">
+                    <div className="px-2 py-1 text-[10px] font-black text-amber-800 uppercase tracking-widest flex items-center gap-1.5">
+                      <Star size={11} className="fill-amber-400 text-amber-500" />
+                      <span>Fijados</span>
+                    </div>
+                    {favoriteModules
+                      .filter(id => allowedTabs.includes(id))
+                      .map(id => {
+                        const tab = allFlatModules.find(m => m.id === id);
+                        if (!tab) return null;
+                        const Icon = tab.icon;
+                        const active = activeTab === tab.id;
+                        const badge = moduleBadges[tab.id] || 0;
+                        return (
+                          <Link
+                            key={`fav-${tab.id}`}
+                            to={`/admin?tab=${tab.id}`}
+                            className={`w-full flex items-center space-x-2.5 px-2.5 py-2 rounded-xl font-bold transition-all group ${
+                              active
+                                ? 'bg-blue-900 text-white shadow-sm'
+                                : 'text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            <Icon size={14} className={active ? 'text-amber-300' : 'text-slate-400 group-hover:text-blue-900'} />
+                            <span className="text-xs truncate flex-1">{tab.label}</span>
+                            {badge > 0 && (
+                              <span className={`min-w-[18px] h-4.5 px-1.5 rounded-full text-[9px] font-black flex items-center justify-center ${active ? 'bg-amber-400 text-blue-950' : 'bg-rose-100 text-rose-700'}`}>
+                                {badge > 99 ? '99+' : badge}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => toggleFavoriteModule(tab.id, e)}
+                              className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                              title="Quitar de fijados"
+                            >
+                              <Star size={11} className="fill-amber-400 text-amber-400" />
+                            </button>
+                          </Link>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Acordeones por Categoría */}
+                <div className="space-y-2">
+                  {filteredCategorias.map(group => {
+                    const visibleItems = group.items.filter(tab => allowedTabs.includes(tab.id));
+                    if (visibleItems.length === 0) return null;
+
+                    const isExpanded = moduleSearchQuery.trim() !== '' || expandedCategory === group.category;
+                    const groupBadge = visibleItems.reduce((sum, item) => sum + (moduleBadges[item.id] || 0), 0);
+
+                    return (
+                      <div key={group.category} className="border border-slate-100/80 rounded-2xl overflow-hidden shadow-xs bg-white hover:border-slate-200 transition-all">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedCategory(isExpanded ? null : group.category)}
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 transition-colors cursor-pointer ${
+                            isExpanded ? 'bg-blue-50/40 border-b border-slate-100' : 'bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div
+                            className="text-[10px] font-black text-slate-600 uppercase tracking-wider flex items-center whitespace-nowrap overflow-hidden text-ellipsis flex-1 pr-1"
+                            title={group.category}
+                          >
+                            <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full mr-2 transition-colors ${isExpanded ? 'bg-blue-900' : 'bg-slate-300'}`}></span>
+                            <span className="truncate">{group.category}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isExpanded && groupBadge > 0 && (
+                              <span className="min-w-[18px] h-4 px-1 rounded-full bg-rose-100 text-rose-700 text-[9px] font-black flex items-center justify-center">
+                                {groupBadge > 99 ? '99+' : groupBadge}
+                              </span>
+                            )}
+                            <ChevronDown size={12} className={`text-slate-400 transition-transform duration-300 ${isExpanded ? 'rotate-180 text-blue-900' : ''}`} />
+                          </div>
+                        </button>
+
+                        <div className={`transition-all duration-300 overflow-hidden ${isExpanded ? 'max-h-[600px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                          <div className="p-1.5 space-y-1 bg-slate-50/40">
+                            {visibleItems.map(tab => {
+                              const Icon = tab.icon;
+                              const active = activeTab === tab.id;
+                              const badge = moduleBadges[tab.id] || 0;
+                              const isFav = favoriteModules.includes(tab.id);
+                              return (
+                                <Link
+                                  key={tab.id}
+                                  to={`/admin?tab=${tab.id}`}
+                                  className={`w-full flex items-center space-x-2.5 px-2.5 py-2 rounded-xl font-bold transition-all duration-200 group relative ${
+                                    getTabStyles(tab.id, active)
+                                  }`}
+                                >
+                                  {active && (
+                                    <span className="absolute left-0 top-1/4 bottom-1/4 w-1 bg-white rounded-r" />
+                                  )}
+                                  <Icon
+                                    size={14}
+                                    className={`transition-colors flex-shrink-0 ${
+                                      active
+                                        ? 'text-white'
+                                        : 'text-slate-400 group-hover:text-blue-900'
+                                    }`}
+                                  />
+                                  <span className="text-xs truncate text-left flex-1" title={tab.label}>{tab.label}</span>
+                                  {badge > 0 && (
+                                    <span className={`min-w-[18px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center shrink-0 ${
+                                      active ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-700'
+                                    }`}>
+                                      {badge > 99 ? '99+' : badge}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => toggleFavoriteModule(tab.id, e)}
+                                    className={`p-0.5 rounded transition-opacity cursor-pointer shrink-0 ${
+                                      isFav ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                                    } ${active ? 'hover:bg-white/20' : 'hover:bg-slate-200/70'}`}
+                                    title={isFav ? 'Quitar de fijados' : 'Fijar módulo arriba'}
+                                  >
+                                    <Star size={11} className={isFav ? 'fill-amber-400 text-amber-400' : active ? 'text-white/70' : 'text-slate-400'} />
+                                  </button>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {filteredCategorias.length === 0 && (
+                    <div className="text-center py-6 text-slate-400 text-xs italic">
+                      No se encontraron módulos
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </nav>
         </aside>
 
@@ -4879,13 +5067,16 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
             <div className="fixed inset-0 z-50 flex lg:hidden bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
               <div className="w-[18.5rem] max-w-[80vw] bg-white h-full shadow-2xl flex flex-col animate-in slide-in-from-left duration-300 relative overflow-hidden">
                 {/* Decorative Top Accent Line */}
-                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-900 to-indigo-750" />
+                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-900 to-indigo-700" />
                 
                 {/* Header */}
                 <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 mt-1">
-                  <span className="text-xs font-black text-slate-400 uppercase tracking-widest">
-                    Módulos
-                  </span>
+                  <div>
+                    <span className="text-xs font-black text-slate-500 uppercase tracking-widest block">
+                      Módulos
+                    </span>
+                    <span className="text-[10px] font-bold text-blue-900">{currentRoleLabel}</span>
+                  </div>
                   <button 
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="p-2 hover:bg-slate-200/60 rounded-xl text-slate-400 hover:text-slate-700 transition-colors active:scale-90"
@@ -4916,6 +5107,41 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
 
                 {/* Modules List */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+                  {!moduleSearchQuery && favoriteModules.some(id => allowedTabs.includes(id)) && (
+                    <div className="space-y-1 bg-amber-50/60 border border-amber-200/70 rounded-2xl p-2">
+                      <div className="text-[10px] font-black text-amber-800 uppercase tracking-widest px-2 py-1 flex items-center gap-1.5">
+                        <Star size={11} className="fill-amber-400 text-amber-500" />
+                        <span>Fijados</span>
+                      </div>
+                      {favoriteModules
+                        .filter(id => allowedTabs.includes(id))
+                        .map(id => {
+                          const tab = allFlatModules.find(m => m.id === id);
+                          if (!tab) return null;
+                          const Icon = tab.icon;
+                          const active = activeTab === tab.id;
+                          const badge = moduleBadges[tab.id] || 0;
+                          return (
+                            <Link
+                              key={`mfav-${tab.id}`}
+                              to={`/admin?tab=${tab.id}`}
+                              onClick={() => setIsMobileMenuOpen(false)}
+                              className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl font-bold transition-all text-left ${
+                                active ? 'bg-blue-900 text-white shadow-sm' : 'text-slate-700 hover:bg-white'
+                              }`}
+                            >
+                              <Icon size={14} className={active ? 'text-amber-300' : 'text-slate-400'} />
+                              <span className="text-xs truncate flex-1">{tab.label}</span>
+                              {badge > 0 && (
+                                <span className={`min-w-[18px] h-4 px-1.5 rounded-full text-[9px] font-black flex items-center justify-center ${active ? 'bg-amber-400 text-blue-950' : 'bg-rose-100 text-rose-700'}`}>
+                                  {badge > 99 ? '99+' : badge}
+                                </span>
+                              )}
+                            </Link>
+                          );
+                        })}
+                    </div>
+                  )}
                   {filteredCategorias.map(group => {
                     const visibleItems = group.items.filter(tab => allowedTabs.includes(tab.id));
                     if (visibleItems.length === 0) return null;
@@ -4929,6 +5155,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                         {visibleItems.map(tab => {
                           const Icon = tab.icon;
                           const active = activeTab === tab.id;
+                          const badge = moduleBadges[tab.id] || 0;
                           return (
                             <Link
                               key={tab.id}
@@ -4942,6 +5169,11 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                             >
                               <Icon size={15} className={active ? 'text-white' : 'text-slate-400'} />
                               <span className="text-xs truncate flex-1">{tab.label}</span>
+                              {badge > 0 && (
+                                <span className={`min-w-[18px] h-4 px-1.5 rounded-full text-[9px] font-black flex items-center justify-center ${active ? 'bg-white/25 text-white' : 'bg-rose-100 text-rose-700'}`}>
+                                  {badge > 99 ? '99+' : badge}
+                                </span>
+                              )}
                               {active && <Check size={14} className="text-white" />}
                             </Link>
                           );
@@ -5745,11 +5977,8 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 
                 <div className="relative z-10 space-y-2">
                   <div className="flex items-center space-x-2.5">
-                    <span className="bg-yellow-500 text-blue-955 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider shadow-sm">
-                      {user.rol === UserRole.SUPER_ADMIN ? 'Super Administrador' :
-                       user.rol === UserRole.TESORERO ? 'Tesorero' :
-                       user.rol === UserRole.SECRETARIO ? 'Secretario' : 
-                       user.rol === UserRole.PRESIDENTE_AFILIACION ? 'Presidente de Afiliación' : 'Asesor de Servicios'}
+                    <span className="bg-yellow-500 text-blue-950 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider shadow-sm">
+                      {currentRoleLabel}
                     </span>
                     <span className="text-xs text-blue-200 font-semibold">• Sesión Activa</span>
                   </div>
@@ -5802,11 +6031,14 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
               </div>
 
-              {/* KPIs Grid */}
+              {/* KPIs Grid (Interactivos: clic para abrir el módulo correspondiente) */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 
                 {/* Socios Activos Card */}
-                <div className="bg-gradient-to-br from-blue-900 to-indigo-950 p-6 rounded-[2.5rem] text-white shadow-lg relative overflow-hidden group hover:scale-[1.01] hover:shadow-xl transition-all duration-300">
+                <div
+                  onClick={() => allowedTabs.includes('socios') && setActiveTab('socios')}
+                  className="bg-gradient-to-br from-blue-900 to-indigo-950 p-6 rounded-[2.5rem] text-white shadow-lg relative overflow-hidden group hover:scale-[1.01] hover:shadow-xl transition-all duration-300 cursor-pointer"
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
                     <Users size={120} />
                   </div>
@@ -5845,14 +6077,17 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                   </div>
                   <div className="w-full bg-white/10 h-1.5 rounded-full mt-5 overflow-hidden">
                     <div 
-                      className="bg-yellow-450 h-full rounded-full transition-all duration-1000" 
+                      className="bg-yellow-400 h-full rounded-full transition-all duration-1000" 
                       style={{ width: `${socios.length > 0 ? (sociosAlDia / socios.length) * 100 : 0}%` }}
                     />
                   </div>
                 </div>
 
                 {/* Donaciones Totales Card */}
-                <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300">
+                <div
+                  onClick={() => allowedTabs.includes('donaciones') && setActiveTab('donaciones')}
+                  className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300 cursor-pointer"
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none text-emerald-800">
                     <Gift size={120} />
                   </div>
@@ -5871,8 +6106,11 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
 
                 {/* Saldo Pendiente Card */}
-                <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300">
-                  <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none text-amber-850">
+                <div
+                  onClick={() => allowedTabs.includes('cuotas') && setActiveTab('cuotas')}
+                  className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300 cursor-pointer"
+                >
+                  <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none text-amber-800">
                     <CreditCard size={120} />
                   </div>
                   <div className="flex items-center gap-4">
@@ -5890,7 +6128,10 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
 
                 {/* Actividades Planificadas Card */}
-                <div className="bg-gradient-to-br from-amber-500 to-orange-500 p-6 rounded-[2.5rem] text-white shadow-lg relative overflow-hidden group hover:scale-[1.01] hover:shadow-xl transition-all duration-300">
+                <div
+                  onClick={() => allowedTabs.includes('calendario') && setActiveTab('calendario')}
+                  className="bg-gradient-to-br from-amber-500 to-orange-500 p-6 rounded-[2.5rem] text-white shadow-lg relative overflow-hidden group hover:scale-[1.01] hover:shadow-xl transition-all duration-300 cursor-pointer"
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
                     <Calendar size={120} />
                   </div>
@@ -5907,7 +6148,10 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
 
                 {/* Biblioteca de Actas Card */}
-                <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300">
+                <div
+                  onClick={() => allowedTabs.includes('actas') && setActiveTab('actas')}
+                  className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300 cursor-pointer"
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none text-blue-900">
                     <FileText size={120} />
                   </div>
@@ -5926,7 +6170,10 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
 
                 {/* Crecimiento Anual Card */}
-                <div className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300">
+                <div
+                  onClick={() => allowedTabs.includes('afiliacion') && setActiveTab('afiliacion')}
+                  className="bg-white p-6 rounded-[2.5rem] border border-slate-200/80 shadow-md relative overflow-hidden group hover:scale-[1.01] hover:shadow-lg transition-all duration-300 cursor-pointer"
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none text-purple-900">
                     <Users size={120} />
                   </div>
@@ -7552,10 +7799,116 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
         </div>
       )}
 
-        {/* Modal Integraciones & APIs */}
+        {/* Paleta Rápida Ctrl+K (Navegación Universal de Módulos) */}
+        {isCommandPaletteOpen && (
+          <div
+            className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-[12vh] px-4 animate-in fade-in duration-150"
+            onClick={() => setIsCommandPaletteOpen(false)}
+          >
+            <div
+              className="bg-white rounded-3xl w-full max-w-xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100">
+                <Search size={18} className="text-blue-900 shrink-0" />
+                <input
+                  ref={commandInputRef}
+                  type="text"
+                  value={commandQuery}
+                  onChange={e => setCommandQuery(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setCommandSelectedIndex(prev =>
+                        commandPaletteResults.length > 0 ? (prev + 1) % commandPaletteResults.length : 0
+                      );
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setCommandSelectedIndex(prev =>
+                        commandPaletteResults.length > 0
+                          ? (prev - 1 + commandPaletteResults.length) % commandPaletteResults.length
+                          : 0
+                      );
+                    } else if (e.key === 'Enter' && commandPaletteResults[commandSelectedIndex]) {
+                      e.preventDefault();
+                      setActiveTab(commandPaletteResults[commandSelectedIndex].id);
+                      setIsCommandPaletteOpen(false);
+                    }
+                  }}
+                  placeholder="Buscar módulo por nombre, comité o función (ej. qr, bar, censo)..."
+                  className="flex-1 bg-transparent text-sm font-bold text-slate-800 placeholder:text-slate-400 outline-none"
+                />
+                <kbd className="text-[10px] font-black text-slate-400 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded-md">
+                  ESC
+                </kbd>
+              </div>
+
+              <div className="max-h-[55vh] overflow-y-auto divide-y divide-slate-50 p-2">
+                {commandPaletteResults.length === 0 ? (
+                  <div className="py-10 text-center text-xs font-bold text-slate-400">
+                    No se encontraron módulos autorizados para &ldquo;{commandQuery}&rdquo;
+                  </div>
+                ) : (
+                  commandPaletteResults.map((mod, idx) => {
+                    const ModIcon = mod.icon;
+                    const isSelected = idx === commandSelectedIndex;
+                    const badge = moduleBadges[mod.id] || 0;
+                    const isFav = favoriteModules.includes(mod.id);
+                    return (
+                      <button
+                        key={`cmd-${mod.id}`}
+                        type="button"
+                        onMouseEnter={() => setCommandSelectedIndex(idx)}
+                        onClick={() => {
+                          setActiveTab(mod.id);
+                          setIsCommandPaletteOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                          isSelected ? 'bg-blue-900 text-white' : 'hover:bg-slate-50 text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-3 min-w-0">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isSelected ? 'bg-white/15 text-amber-300' : 'bg-blue-50 text-blue-900'}`}>
+                            <ModIcon size={17} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="text-xs font-black truncate">{mod.label}</p>
+                              {isFav && <Star size={11} className="fill-amber-400 text-amber-400 shrink-0" />}
+                            </div>
+                            <p className={`text-[10px] truncate ${isSelected ? 'text-blue-200' : 'text-slate-400'}`}>
+                              {mod.category}{mod.description ? ` • ${mod.description}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {badge > 0 && (
+                            <span className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${
+                              isSelected ? 'bg-amber-400 text-blue-950' : 'bg-rose-100 text-rose-700'
+                            }`}>
+                              {badge > 99 ? '99+' : badge}
+                            </span>
+                          )}
+                          <ChevronRight size={14} className={isSelected ? 'text-white' : 'text-slate-300'} />
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                <span>↑↓ navegar • Enter abrir • Esc cerrar</span>
+                <span>{commandPaletteResults.length} módulos</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Integraciones & Estado del Sistema */}
         {showApisModal && (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 text-left space-y-6 animate-in zoom-in-95 duration-200">
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200 overflow-y-auto">
+            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-100 text-left space-y-5 animate-in zoom-in-95 duration-200 my-8">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center space-x-3">
                   <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-purple-500/20">
@@ -7563,20 +7916,67 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                   </div>
                   <div>
                     <h4 className="text-lg font-black text-slate-900">
-                      Integraciones & APIs
+                      Centro de Integraciones & Estado
                     </h4>
                     <p className="text-xs text-slate-500 font-semibold">
-                      Configuración de servicios de Inteligencia Artificial y conectores
+                      Diagnóstico operativo de pasarela, correo, bot, IA y base de datos
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowApisModal(false)}
-                  className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors"
+                  className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   <XIcon size={18} />
                 </button>
+              </div>
+
+              {/* Resumen de Estado en Vivo de Integraciones */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800">CyberSource / BAC</span>
+                    <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${cybersourceService.getTestMode() ? 'bg-amber-200 text-amber-900' : 'bg-emerald-600 text-white'}`}>
+                      {cybersourceService.getTestMode() ? 'Sandbox' : 'LIVE'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] font-mono text-slate-600 truncate">
+                    MID: {cybersourceService.getMerchantId()}
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-2xl border border-blue-200 bg-blue-50/50 space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800">Firebase Firestore</span>
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-900 text-white">Activo</span>
+                  </div>
+                  <p className="text-[10px] font-mono text-slate-600 truncate">
+                    club-leones-quetzaltenango
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800">Apps Script Gmail</span>
+                    <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${DEFAULT_GOOGLE_SCRIPT_URL ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                      {DEFAULT_GOOGLE_SCRIPT_URL ? 'Conectado' : 'Sin URL'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    Proxy serverless de pagos y correos
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-2xl border border-sky-200 bg-sky-50/50 space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800">Telegram Bot</span>
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-sky-600 text-white">Online</span>
+                  </div>
+                  <p className="text-[10px] font-mono text-slate-600 truncate">
+                    @ConvencionLeonesbot
+                  </p>
+                </div>
               </div>
 
               {/* Gemini AI Card */}
@@ -7617,7 +8017,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 </div>
 
                 <div className="text-[11px] text-purple-900/80 bg-white/80 p-3 rounded-xl border border-purple-100 leading-relaxed">
-                  💡 Clave gratuita de por vida en{' '}
+                  💡 Clave gratuita en{' '}
                   <a
                     href="https://aistudio.google.com/app/apikey"
                     target="_blank"
@@ -7634,7 +8034,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                 <button
                   type="button"
                   onClick={() => setShowApisModal(false)}
-                  className="px-5 py-2.5 text-slate-600 hover:bg-slate-100 font-bold rounded-xl text-xs transition-all"
+                  className="px-5 py-2.5 text-slate-600 hover:bg-slate-100 font-bold rounded-xl text-xs transition-all cursor-pointer"
                 >
                   Cerrar
                 </button>
@@ -7645,7 +8045,7 @@ No habiendo más asuntos que tratar, se da por finalizada la presente sesión, p
                     setShowApisModal(false);
                     showAlert('Configuración guardada', '✅ La clave de Google Gemini IA se ha actualizado y está lista para ser usada en todo el sistema.');
                   }}
-                  className="px-6 py-2.5 bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 text-white font-black rounded-xl text-xs transition-all shadow-md active:scale-95"
+                  className="px-6 py-2.5 bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 text-white font-black rounded-xl text-xs transition-all shadow-md active:scale-95 cursor-pointer"
                 >
                   Guardar Configuración
                 </button>
