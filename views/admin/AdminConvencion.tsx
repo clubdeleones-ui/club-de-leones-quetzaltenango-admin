@@ -1721,66 +1721,140 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
 
   return (
     <div className="bg-white rounded-3xl border border-slate-100 shadow-xl overflow-hidden">
-      {/* Sub Header */}
-      <div className="bg-slate-50 border-b border-slate-100 p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-black text-slate-800 tracking-tight flex items-center space-x-2">
-            <Sparkles className="text-yellow-500" size={24} />
-            <span>Configuración de la Convención D3</span>
-          </h2>
-          <p className="text-xs text-slate-550 mt-1">Gestiona los contenidos de la landing page pública y la base de pre-inscritos.</p>
+      {/* Sub Header Rediseñado: Título arriba + Navegación horizontal fluida a ancho completo */}
+      <div className="bg-slate-50/80 border-b border-slate-200/70 p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center space-x-2">
+              <Sparkles className="text-amber-500 shrink-0" size={22} />
+              <span>Configuración de la Convención D3</span>
+            </h2>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">
+              Gestiona la base de pre-inscritos, proyecciones financieras, difusión masiva y contenidos web.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className={`inline-flex items-center gap-1.5 text-[11px] font-black px-3 py-1.5 rounded-full border ${
+              config.inscripcionesAbiertas !== false
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}>
+              <span className={`w-2 h-2 rounded-full ${config.inscripcionesAbiertas !== false ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+              {config.inscripcionesAbiertas !== false ? 'Inscripciones Abiertas' : 'Inscripciones Cerradas'}
+            </span>
+            <a
+              href="/#/convencion"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-blue-900 bg-white hover:bg-blue-50 border border-slate-200 px-3 py-1.5 rounded-full transition-colors shadow-xs"
+            >
+              <ExternalLink size={12} />
+              <span>Ver Landing</span>
+            </a>
+          </div>
         </div>
 
-        <div className="flex bg-slate-200/60 p-1.5 rounded-2xl border border-slate-250 gap-1.5 overflow-x-auto">
+        {/* Barra de Navegación Principal: 4 columnas en escritorio, 2x2 en móvil (sin scroll horizontal) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
+            type="button"
             onClick={() => setActiveSubTab('registros')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'registros'
-                ? 'bg-blue-900 text-white shadow-md'
-                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-blue-300 hover:bg-blue-50/40'
             }`}
           >
-            <Users size={15} />
-            <span>Pre-registros ({registros.length})</span>
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              activeSubTab === 'registros' ? 'bg-white/15 text-amber-300' : 'bg-blue-50 text-blue-900 group-hover:bg-blue-100'
+            }`}>
+              <Users size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-black truncate">Pre-registros</span>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                  activeSubTab === 'registros' ? 'bg-amber-400 text-blue-950' : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {registros.length}
+                </span>
+              </div>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'registros' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Padrón, pagos y QR
+              </p>
+            </div>
           </button>
+
           <button
+            type="button"
             onClick={() => setActiveSubTab('proyecciones')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'proyecciones'
-                ? 'bg-blue-900 text-white shadow-md'
-                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/40'
             }`}
           >
-            <TrendingUp size={15} className="text-emerald-400" />
-            <span>📊 Proyecciones</span>
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              activeSubTab === 'proyecciones' ? 'bg-white/15 text-emerald-300' : 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100'
+            }`}>
+              <TrendingUp size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-xs font-black block truncate">Proyecciones</span>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'proyecciones' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Metas e ingresos
+              </p>
+            </div>
           </button>
+
           <button
+            type="button"
             onClick={() => setActiveSubTab('difusion')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'difusion'
-                ? 'bg-blue-900 text-white shadow-md'
-                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-amber-300 hover:bg-amber-50/40'
             }`}
           >
-            <Mail size={15} className="text-amber-400" />
-            <span>📢 Difusión Masiva</span>
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              activeSubTab === 'difusion' ? 'bg-white/15 text-amber-300' : 'bg-amber-50 text-amber-700 group-hover:bg-amber-100'
+            }`}>
+              <Mail size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-xs font-black block truncate">Difusión Masiva</span>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'difusion' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Gmail y Telegram
+              </p>
+            </div>
           </button>
+
           <button
+            type="button"
             onClick={() => setActiveSubTab('config')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-300 cursor-pointer whitespace-nowrap ${
+            className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
               activeSubTab === 'config'
-                ? 'bg-blue-900 text-white shadow-md'
-                : 'text-slate-700 hover:text-slate-900 hover:bg-white/50'
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-900 text-white border-blue-950 shadow-md shadow-blue-900/20'
+                : 'bg-white text-slate-700 border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40'
             }`}
           >
-            <Settings size={15} />
-            <span>Contenidos Web</span>
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+              activeSubTab === 'config' ? 'bg-white/15 text-amber-300' : 'bg-indigo-50 text-indigo-800 group-hover:bg-indigo-100'
+            }`}>
+              <Settings size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-xs font-black block truncate">Contenidos Web</span>
+              <p className={`text-[10px] font-medium truncate mt-0.5 ${activeSubTab === 'config' ? 'text-blue-200' : 'text-slate-400'}`}>
+                Landing, sede y logos
+              </p>
+            </div>
           </button>
         </div>
       </div>
 
       {/* Main Content */}
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
         {successMsg && (
           <div className="mb-6 flex items-center space-x-3 bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-2xl text-sm font-bold">
             <CheckCircle className="text-emerald-500 shrink-0" size={18} />
@@ -1797,36 +1871,45 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
         {/* ================= CONTENIDOS TAB ================= */}
         {activeSubTab === 'config' && (
           <>
-            {/* Sub navigation for contents */}
-            <div className="flex border-b border-slate-100 pb-3 space-x-6 text-xs font-extrabold uppercase tracking-wider text-slate-500 overflow-x-auto">
+            {/* Sub navegación de Contenidos Web en cuadrícula limpia (sin scroll horizontal) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-6 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/70">
               <button 
+                type="button"
                 onClick={() => setActiveConfigTab('general')}
-                className={`pb-3 relative transition-colors whitespace-nowrap ${activeConfigTab === 'general' ? 'text-blue-900 font-black' : 'hover:text-slate-800'}`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeConfigTab === 'general' ? 'bg-white text-blue-900 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Configuración General
-                {activeConfigTab === 'general' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-900 rounded-full" />}
+                <Settings size={14} className={activeConfigTab === 'general' ? 'text-blue-900' : 'text-slate-400'} />
+                <span className="truncate">General</span>
               </button>
               <button 
+                type="button"
                 onClick={() => setActiveConfigTab('actividades')}
-                className={`pb-3 relative transition-colors whitespace-nowrap ${activeConfigTab === 'actividades' ? 'text-blue-900 font-black' : 'hover:text-slate-800'}`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeConfigTab === 'actividades' ? 'bg-white text-blue-900 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Actividades Culturales ({config.actividadesCulturales?.length || 0})
-                {activeConfigTab === 'actividades' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-900 rounded-full" />}
+                <span className="truncate">Actividades ({config.actividadesCulturales?.length || 0})</span>
               </button>
               <button 
+                type="button"
                 onClick={() => setActiveConfigTab('experiencias')}
-                className={`pb-3 relative transition-colors whitespace-nowrap ${activeConfigTab === 'experiencias' ? 'text-blue-900 font-black' : 'hover:text-slate-800'}`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeConfigTab === 'experiencias' ? 'bg-white text-blue-900 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Experiencias Únicas ({config.experienciasUnicas?.length || 0})
-                {activeConfigTab === 'experiencias' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-900 rounded-full" />}
+                <span className="truncate">Experiencias ({config.experienciasUnicas?.length || 0})</span>
               </button>
               <button 
+                type="button"
                 onClick={() => setActiveConfigTab('alianzas')}
-                className={`pb-3 relative transition-colors whitespace-nowrap flex items-center space-x-1.5 ${activeConfigTab === 'alianzas' ? 'text-blue-900 font-black' : 'hover:text-slate-800'}`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeConfigTab === 'alianzas' ? 'bg-white text-blue-900 shadow-sm font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <Handshake size={14} className="text-yellow-600" />
-                <span>Alianzas & Logos ({config.alianzas?.length || DEFAULT_ALIANZAS.length})</span>
-                {activeConfigTab === 'alianzas' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-900 rounded-full" />}
+                <Handshake size={14} className="text-amber-600 shrink-0" />
+                <span className="truncate">Alianzas ({config.alianzas?.length || DEFAULT_ALIANZAS.length})</span>
               </button>
             </div>
 
