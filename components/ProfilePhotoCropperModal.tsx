@@ -18,18 +18,22 @@ interface ProfilePhotoCropperModalProps {
   onCropComplete: (croppedBase64: string) => void;
   onClose: () => void;
   title?: string;
+  subtitle?: string;
+  defaultShape?: 'round' | 'rect';
 }
 
 export default function ProfilePhotoCropperModal({
   imageSrc,
   onCropComplete,
   onClose,
-  title = "Ajustar Foto de Perfil"
+  title = "Ajustar Foto de Perfil",
+  subtitle = "Estandarización cuadrada (1:1) para credenciales y directorio",
+  defaultShape = 'round'
 }: ProfilePhotoCropperModalProps) {
   const [crop, setCrop] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [cropShape, setCropShape] = useState<'round' | 'rect'>('round');
+  const [cropShape, setCropShape] = useState<'round' | 'rect'>(defaultShape);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<PixelCrop | null>(null);
   const [processing, setProcessing] = useState(false);
 
@@ -83,7 +87,7 @@ export default function ProfilePhotoCropperModal({
             <div>
               <h3 className="text-base font-black tracking-tight text-white">{title}</h3>
               <p className="text-[11px] text-slate-400 font-medium">
-                Estandarización cuadrada (1:1) para credenciales y directorio
+                {subtitle}
               </p>
             </div>
           </div>
@@ -197,7 +201,7 @@ export default function ProfilePhotoCropperModal({
               type="button"
               onClick={handleSave}
               disabled={processing}
-              className="flex-2 py-3 px-5 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-blue-955 font-black text-xs uppercase tracking-wider shadow-lg shadow-yellow-500/20 active:scale-95 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
+              className="flex-2 py-3 px-5 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-blue-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-yellow-500/20 active:scale-95 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
             >
               {processing ? (
                 <>

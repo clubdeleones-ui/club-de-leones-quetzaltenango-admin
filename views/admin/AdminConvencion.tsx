@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useConfirm } from '../../components/ConfirmProvider';
+import ProfilePhotoCropperModal from '../../components/ProfilePhotoCropperModal';
 import { 
   Save, 
   Users, 
@@ -27,6 +28,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Crop,
   Mail,
   Send,
   Handshake,
@@ -262,6 +264,7 @@ export function AdminConvencion() {
   const [isAlianzaModalOpen, setIsAlianzaModalOpen] = useState(false);
   const [editingAlianza, setEditingAlianza] = useState<ConvencionAlianza | null>(null);
   const [alianzaFilter, setAlianzaFilter] = useState<'todos' | 'visibles' | 'ocultos'>('todos');
+  const [alianzaCropSrc, setAlianzaCropSrc] = useState<string | null>(null);
   const [alianzaForm, setAlianzaForm] = useState({
     name: '',
     category: '',
@@ -1029,6 +1032,8 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
       } else if (removeBlackBg && finalLogoUrl) {
         let cleanedUrl = await removeDarkBackgroundFromDataUrl(finalLogoUrl, 35);
         finalLogoUrl = await firebaseService.uploadConvencionImage(cleanedUrl);
+      } else if (finalLogoUrl && finalLogoUrl.startsWith('data:image/')) {
+        finalLogoUrl = await firebaseService.uploadConvencionImage(finalLogoUrl);
       }
 
       const currentList = (config.alianzas && config.alianzas.length > 0) ? config.alianzas : DEFAULT_ALIANZAS;
@@ -5713,15 +5718,26 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                         </label>
 
                         {alianzaLogoPreview && (
-                          <button
-                            type="button"
-                            onClick={handleCleanBlackBackground}
-                            disabled={isCleaningBg}
-                            className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-blue-955 font-black px-3 py-1.5 rounded-xl text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
-                          >
-                            <Wand2 size={13} className={isCleaningBg ? 'animate-spin' : ''} />
-                            <span>{isCleaningBg ? 'Limpiando...' : 'Remover Fondo Negro'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setAlianzaCropSrc(alianzaLogoPreview)}
+                              className="inline-flex items-center space-x-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black px-3 py-1.5 rounded-xl text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer active:scale-95"
+                              title="Recortar, centrar, girar y cuadrar el logotipo"
+                            >
+                              <Crop size={13} />
+                              <span>Cortar / Cuadrar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCleanBlackBackground}
+                              disabled={isCleaningBg}
+                              className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-blue-950 font-black px-3 py-1.5 rounded-xl text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                            >
+                              <Wand2 size={13} className={isCleaningBg ? 'animate-spin' : ''} />
+                              <span>{isCleaningBg ? 'Limpiando...' : 'Remover Fondo Negro'}</span>
+                            </button>
+                          </>
                         )}
                       </div>
                       <p className="text-[10px] text-slate-500 font-medium">PNG transparente o usa el botón de varita mágica para borrar rectángulos negros.</p>
@@ -6507,6 +6523,23 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal Reutilizado de Edición / Recorte Cuadrado para Logotipos */}
+      {alianzaCropSrc && (
+        <ProfilePhotoCropperModal
+          imageSrc={alianzaCropSrc}
+          title="Editar / Cuadrar Logotipo"
+          subtitle="Recorta, centra, gira y ajusta el tamaño (1:1) para el carrusel de alianzas"
+          defaultShape="rect"
+          onClose={() => setAlianzaCropSrc(null)}
+          onCropComplete={(croppedBase64) => {
+            setAlianzaLogoPreview(croppedBase64);
+            setAlianzaForm(prev => ({ ...prev, logoUrl: croppedBase64 }));
+            setAlianzaLogoFile(null);
+            setAlianzaCropSrc(null);
+          }}
+        />
       )}
 
     </div>
