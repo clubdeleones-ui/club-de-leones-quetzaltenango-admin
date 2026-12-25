@@ -798,13 +798,12 @@ export default function Convencion() {
   const zonaRef = useRef<HTMLDivElement>(null);
   const clubRef = useRef<HTMLDivElement>(null);
 
-  // Derivar la lista de aliados desde Firestore (si hay registros válidos), o usar los 15 logos oficiales por defecto
+  // Derivar la lista de aliados visibles desde Firestore (excluyendo los marcados como ocultos)
   const displayAlianzas = useMemo(() => {
-    if (config.alianzas && config.alianzas.length > 0) {
-      const isLegacy = config.alianzas.some(a => a.name === 'Lluvia de Ideas Editorial' || a.id === 'alianza-1');
-      if (!isLegacy) return config.alianzas;
-    }
-    return ALIANZAS_CONVENCION;
+    const base = (config.alianzas && config.alianzas.length > 0 && !config.alianzas.some(a => a.name === 'Lluvia de Ideas Editorial' || a.id === 'alianza-1'))
+      ? config.alianzas
+      : ALIANZAS_CONVENCION;
+    return base.filter(a => !a.oculto);
   }, [config.alianzas]);
 
   // Derivar actividades culturales: mientras el comité no confirme y revele el programa oficial, se muestran tarjetas de expectativa
@@ -1865,6 +1864,7 @@ export default function Convencion() {
       </section>
 
       {/* SECCIÓN 2: Alianzas & Patrocinadores Marquee Block — FLOTANTE */}
+      {displayAlianzas.length > 0 && (
       <section id="aliados" className="my-8 sm:my-16 max-w-[1440px] mx-auto px-2 sm:px-6 lg:px-8 scroll-mt-24">
         <div className="mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
           <div className="flex items-center space-x-3.5">
@@ -1886,15 +1886,18 @@ export default function Convencion() {
         </div>
 
         {/* Contenedor Flotante del Carrusel */}
-        <div className="bg-gradient-to-br from-[#0c1a38] via-[#09152e] to-[#060e1d] text-white border sm:border-2 border-yellow-500/30 rounded-2xl sm:rounded-[2.5rem] p-4 sm:p-8 shadow-xl relative overflow-hidden">
+        <div className="bg-gradient-to-br from-[#0c1a38] via-[#09152e] to-[#060e1d] text-white border sm:border-2 border-yellow-500/30 rounded-2xl sm:rounded-[2.5rem] p-5 sm:p-8 shadow-2xl relative overflow-hidden">
+          {/* Halo dorado sutil */}
+          <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-[520px] h-[180px] rounded-full bg-amber-400/10 blur-3xl" />
+
           {/* Gradient Masks */}
           <div className="pointer-events-none absolute inset-y-0 left-0 w-12 sm:w-36 bg-gradient-to-r from-[#0c1a38] to-transparent z-20" />
           <div className="pointer-events-none absolute inset-y-0 right-0 w-12 sm:w-36 bg-gradient-to-l from-[#0c1a38] to-transparent z-20" />
 
-          {/* Scrolling Marquee Container with Square Slides and Clean Text */}
+          {/* Scrolling Marquee Container (se pausa al pasar el cursor) */}
           <div 
-            className="animate-marquee flex items-start space-x-4 sm:space-x-8 py-2 sm:py-4"
-            style={{ animationDuration: '45s' }}
+            className="animate-marquee hover:[animation-play-state:paused] flex items-start space-x-5 sm:space-x-8 py-2 sm:py-4"
+            style={{ animationDuration: `${Math.max(25, displayAlianzas.length * 3.5)}s` }}
           >
             {[
               ...displayAlianzas,
@@ -1905,7 +1908,7 @@ export default function Convencion() {
                 className="flex flex-col items-center group shrink-0 cursor-pointer"
               >
                 {/* Square Logo Slide Box — Fondo Blanco Cristalino con Elevación Hover */}
-                <div className="w-28 h-28 sm:w-44 sm:h-44 aspect-square rounded-2xl sm:rounded-3xl bg-white border-2 border-slate-100 group-hover:border-yellow-400 shadow-md group-hover:shadow-[0_10px_25px_rgba(234,179,8,0.25)] flex items-center justify-center p-3.5 sm:p-6 relative overflow-hidden transition-all duration-300 transform group-hover:-translate-y-1.5">
+                <div className="w-28 h-28 sm:w-44 sm:h-44 aspect-square rounded-2xl sm:rounded-3xl bg-white border-2 border-white/90 group-hover:border-yellow-400 shadow-lg group-hover:shadow-[0_14px_30px_rgba(234,179,8,0.28)] flex items-center justify-center p-3.5 sm:p-6 relative overflow-hidden transition-all duration-300 transform group-hover:-translate-y-2">
                   {/* Image or Icon */}
                   {aliado.logoUrl ? (
                     <img 
@@ -1934,16 +1937,22 @@ export default function Convencion() {
                 </div>
 
                 {/* Text Below the Square Slide */}
-                <div className="mt-2.5 sm:mt-3 text-center space-y-0.5 max-w-[110px] sm:max-w-[176px]">
-                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-200 group-hover:text-yellow-300 transition-colors line-clamp-2 leading-tight">
+                <div className="mt-2.5 sm:mt-3.5 text-center space-y-1 max-w-[116px] sm:max-w-[176px]">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-100 group-hover:text-yellow-300 transition-colors line-clamp-2 leading-tight">
                     {aliado.name}
                   </h4>
+                  {aliado.category && (
+                    <span className="inline-block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-300/90 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full truncate max-w-full">
+                      {aliado.category}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         </div>
       </section>
+      )}
 
       {/* SECCIÓN 3: Ciudad Sede (Quetzaltenango) Block — CONTENEDORES FLOTANTES */}
       <section id="ciudad" className="my-8 sm:my-16 max-w-[1440px] mx-auto px-2 sm:px-6 lg:px-8 scroll-mt-24">

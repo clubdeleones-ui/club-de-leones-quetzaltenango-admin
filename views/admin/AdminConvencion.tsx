@@ -26,6 +26,7 @@ import {
   Compass,
   ChevronRight,
   Eye,
+  EyeOff,
   Mail,
   Send,
   Handshake,
@@ -260,12 +261,14 @@ export function AdminConvencion() {
   // Alianzas / Patrocinadores Modal States
   const [isAlianzaModalOpen, setIsAlianzaModalOpen] = useState(false);
   const [editingAlianza, setEditingAlianza] = useState<ConvencionAlianza | null>(null);
+  const [alianzaFilter, setAlianzaFilter] = useState<'todos' | 'visibles' | 'ocultos'>('todos');
   const [alianzaForm, setAlianzaForm] = useState({
     name: '',
     category: '',
     badge: 'Oficial',
     icon: '🦁',
-    logoUrl: ''
+    logoUrl: '',
+    oculto: false
   });
 
   // Palabras Clave de Descuento (Cupones)
@@ -959,7 +962,8 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
         category: aliado.category,
         badge: aliado.badge || 'Oficial',
         icon: aliado.icon || '🦁',
-        logoUrl: aliado.logoUrl || ''
+        logoUrl: aliado.logoUrl || '',
+        oculto: !!aliado.oculto
       });
       setAlianzaLogoPreview(aliado.logoUrl || '');
     } else {
@@ -969,7 +973,8 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
         category: '',
         badge: 'Oficial',
         icon: '🦁',
-        logoUrl: ''
+        logoUrl: '',
+        oculto: false
       });
       setAlianzaLogoPreview('');
     }
@@ -1056,6 +1061,29 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
       setErrorMsg(error.message || "No se pudo guardar la alianza.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleOcultarAlianza = async (aliado: ConvencionAlianza) => {
+    const nextOculto = !aliado.oculto;
+    const currentList = (config.alianzas && config.alianzas.length > 0) ? config.alianzas : DEFAULT_ALIANZAS;
+    const updatedList = currentList.map(item =>
+      item.id === aliado.id ? { ...item, oculto: nextOculto } : item
+    );
+    const updatedConfig = { ...config, alianzas: updatedList };
+    setConfig(updatedConfig);
+    try {
+      await firebaseService.saveConvencionConfig(updatedConfig);
+      setSuccessMsg(
+        nextOculto
+          ? `🔒 "${aliado.name}" ahora está oculto en la landing pública.`
+          : `✅ "${aliado.name}" ahora es visible en la landing pública.`
+      );
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } catch (error: any) {
+      console.error("Error al cambiar visibilidad de alianza:", error);
+      setConfig(config);
+      setErrorMsg("No se pudo actualizar la visibilidad del logotipo.");
     }
   };
 
@@ -2815,100 +2843,198 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
             )}
 
             {/* Alianzas & Patrocinadores Sub-Tab */}
-            {activeConfigTab === 'alianzas' && (
-              <div className="space-y-6 pt-2">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50 border border-slate-200 p-5 rounded-3xl">
-                  <div>
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center space-x-2">
-                      <Handshake size={18} className="text-yellow-600" />
-                      <span>Alianzas, Logos & Patrocinadores Oficiales</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Configura las diapositivas cuadradas que se desplazan en el carrusel de la página de inicio de la Convención.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openAlianzaModal()}
-                    className="flex items-center space-x-2 bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-400 hover:to-amber-400 text-blue-955 font-black px-5 py-3 rounded-2xl text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 shrink-0"
-                  >
-                    <Plus size={16} />
-                    <span>Añadir Logo / Alianza</span>
-                  </button>
-                </div>
+            {activeConfigTab === 'alianzas' && (() => {
+              const allAlianzas = (config.alianzas && config.alianzas.length > 0) ? config.alianzas : DEFAULT_ALIANZAS;
+              const visiblesCount = allAlianzas.filter(a => !a.oculto).length;
+              const ocultosCount = allAlianzas.filter(a => !!a.oculto).length;
+              const filteredAlianzas = allAlianzas.filter(a => {
+                if (alianzaFilter === 'visibles') return !a.oculto;
+                if (alianzaFilter === 'ocultos') return !!a.oculto;
+                return true;
+              });
 
-                {/* Grid of Alianzas Square Slides */}
-                {((config.alianzas && config.alianzas.length > 0) ? config.alianzas : DEFAULT_ALIANZAS).length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-6">
-                    {((config.alianzas && config.alianzas.length > 0) ? config.alianzas : DEFAULT_ALIANZAS).map((aliado) => (
-                      <div 
-                        key={aliado.id} 
-                        className="bg-white border-2 border-slate-150 rounded-3xl p-4 flex flex-col items-center text-center justify-between hover:border-yellow-500/50 hover:shadow-xl transition-all group relative"
-                      >
-                        {/* Action buttons */}
-                        <div className="absolute top-2 right-2 flex space-x-1 z-10">
-                          {aliado.logoUrl && (
+              return (
+                <div className="space-y-5 pt-1">
+                  {/* Cabecera + Filtros de Visibilidad */}
+                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-gradient-to-r from-slate-50 to-amber-50/40 border border-slate-200/80 p-5 rounded-3xl">
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center space-x-2">
+                        <Handshake size={18} className="text-amber-600" />
+                        <span>Alianzas, Logos & Patrocinadores</span>
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5 font-medium">
+                        Oculta temporalmente logotipos pendientes de confirmación sin eliminarlos ni volverlos a subir.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                        <button
+                          type="button"
+                          onClick={() => setAlianzaFilter('todos')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                            alianzaFilter === 'todos' ? 'bg-blue-900 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          Todos ({allAlianzas.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAlianzaFilter('visibles')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-black transition-all cursor-pointer flex items-center gap-1 ${
+                            alianzaFilter === 'visibles' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <Eye size={11} />
+                          <span>Visibles ({visiblesCount})</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAlianzaFilter('ocultos')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-black transition-all cursor-pointer flex items-center gap-1 ${
+                            alianzaFilter === 'ocultos' ? 'bg-amber-600 text-white shadow-xs' : 'bg-white border border-amber-300 text-amber-800 hover:bg-amber-50'
+                          }`}
+                        >
+                          <EyeOff size={11} />
+                          <span>Ocultos ({ocultosCount})</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openAlianzaModal()}
+                      className="flex items-center space-x-2 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-blue-950 font-black px-5 py-3 rounded-2xl text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 shrink-0 cursor-pointer"
+                    >
+                      <Plus size={16} />
+                      <span>Añadir Logo / Alianza</span>
+                    </button>
+                  </div>
+
+                  {/* Grid de Tarjetas de Alianzas */}
+                  {filteredAlianzas.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                      {filteredAlianzas.map((aliado) => {
+                        const isHidden = !!aliado.oculto;
+                        return (
+                          <div
+                            key={aliado.id}
+                            className={`rounded-3xl p-4 flex flex-col justify-between transition-all duration-200 relative group border-2 ${
+                              isHidden
+                                ? 'bg-amber-50/40 border-dashed border-amber-300 hover:border-amber-400'
+                                : 'bg-white border-slate-200/80 hover:border-amber-400/70 hover:shadow-lg'
+                            }`}
+                          >
+                            {/* Estado + Acciones Rápidas */}
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              {isHidden ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500 text-white shadow-xs">
+                                  <EyeOff size={10} />
+                                  <span>Oculto</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  <span>Visible</span>
+                                </span>
+                              )}
+
+                              <div className="flex items-center space-x-1">
+                                {aliado.logoUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCleanCardBackground(aliado)}
+                                    className="p-1.5 bg-amber-100 hover:bg-amber-500 hover:text-white text-amber-900 rounded-lg transition-colors cursor-pointer"
+                                    title="Remover fondo negro/oscuro automáticamente"
+                                  >
+                                    <Wand2 size={12} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openAlianzaModal(aliado)}
+                                  className="p-1.5 bg-slate-100 hover:bg-blue-900 hover:text-white text-slate-600 rounded-lg transition-colors cursor-pointer"
+                                  title="Editar Logo"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteAlianza(aliado.id)}
+                                  className="p-1.5 bg-slate-100 hover:bg-red-600 hover:text-white text-slate-600 rounded-lg transition-colors cursor-pointer"
+                                  title="Eliminar Logo"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Recuadro del Logotipo */}
+                            <div className="flex flex-col items-center text-center">
+                              <div className={`w-28 h-28 aspect-square rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-3 relative overflow-hidden shadow-xs transition-all ${
+                                isHidden ? 'grayscale opacity-50' : 'group-hover:scale-[1.03]'
+                              }`}>
+                                {aliado.logoUrl ? (
+                                  <img
+                                    src={aliado.logoUrl}
+                                    alt={aliado.name}
+                                    className="max-w-full max-h-full object-contain"
+                                  />
+                                ) : (
+                                  <span className="text-3xl">{aliado.icon || '🦁'}</span>
+                                )}
+                              </div>
+
+                              <div className="mt-3 space-y-0.5 w-full">
+                                <h4 className={`font-extrabold text-xs truncate ${isHidden ? 'text-slate-500' : 'text-slate-900'}`} title={aliado.name}>
+                                  {aliado.name}
+                                </h4>
+                                <p className="text-[10px] text-slate-500 font-semibold truncate" title={aliado.category}>
+                                  {aliado.category || 'Aliado Oficial'}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Botón explícito Ocultar / Mostrar */}
                             <button
                               type="button"
-                              onClick={() => handleCleanCardBackground(aliado)}
-                              className="p-1.5 bg-amber-100 hover:bg-amber-500 hover:text-white text-amber-900 rounded-lg transition-colors shadow-sm"
-                              title="Remover fondo negro/oscuro automáticamente"
+                              onClick={() => handleToggleOcultarAlianza(aliado)}
+                              className={`mt-3.5 w-full py-2 px-3 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
+                                isHidden
+                                  ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-sm'
+                                  : 'bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-800 border-slate-200 hover:border-amber-300'
+                              }`}
+                              title={isHidden ? 'Actualmente oculto — clic para mostrar en la web' : 'Clic para ocultar temporalmente de la web'}
                             >
-                              <Wand2 size={12} />
+                              {isHidden ? (
+                                <>
+                                  <EyeOff size={13} />
+                                  <span>Oculto activo • Mostrar</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Eye size={13} />
+                                  <span>Ocultar en Web</span>
+                                </>
+                              )}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openAlianzaModal(aliado)}
-                            className="p-1.5 bg-slate-100 hover:bg-blue-900 hover:text-white text-slate-650 rounded-lg transition-colors shadow-sm"
-                            title="Editar Logo"
-                          >
-                            <Edit2 size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAlianza(aliado.id)}
-                            className="p-1.5 bg-slate-100 hover:bg-red-600 hover:text-white text-slate-650 rounded-lg transition-colors shadow-sm"
-                            title="Eliminar Logo"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-
-                        {/* Square Box Display — Fondo Blanco */}
-                        <div className="w-28 h-28 aspect-square rounded-2xl bg-white border-2 border-slate-200 flex items-center justify-center p-3 relative overflow-hidden my-2 shadow-sm">
-                          {aliado.logoUrl ? (
-                            <img 
-                              src={aliado.logoUrl} 
-                              alt={aliado.name}
-                              className="max-w-full max-h-full object-contain"
-                            />
-                          ) : (
-                            <span className="text-3xl">{aliado.icon || '🦁'}</span>
-                          )}
-                        </div>
-
-                        {/* Text below slide */}
-                        <div className="mt-2 space-y-0.5 w-full">
-                          <h4 className="font-extrabold text-slate-900 text-xs truncate" title={aliado.name}>
-                            {aliado.name}
-                          </h4>
-                          <p className="text-[10px] text-slate-500 font-semibold truncate" title={aliado.category}>
-                            {aliado.category}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-12 border-2 border-dashed border-slate-200 bg-slate-50 rounded-3xl">
-                    <Handshake className="w-12 h-12 text-slate-400 mx-auto" />
-                    <p className="mt-3 text-slate-800 font-extrabold text-sm">Sin alianzas registradas</p>
-                    <p className="text-xs text-slate-500 mt-1">Haz clic en "Añadir Logo / Alianza" para crear tu primera diapositiva.</p>
-                  </div>
-                )}
-              </div>
-            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-center py-12 border-2 border-dashed border-slate-200 bg-slate-50 rounded-3xl">
+                      <Handshake className="w-12 h-12 text-slate-400 mx-auto" />
+                      <p className="mt-3 text-slate-800 font-extrabold text-sm">
+                        {alianzaFilter === 'ocultos' ? 'No hay logotipos ocultos' : alianzaFilter === 'visibles' ? 'No hay logotipos visibles' : 'Sin alianzas registradas'}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {alianzaFilter !== 'todos'
+                          ? 'Cambia el filtro a "Todos" para ver el resto de logotipos.'
+                          : 'Haz clic en "Añadir Logo / Alianza" para crear tu primera diapositiva.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           </>
         )}
@@ -5634,6 +5760,38 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
                   />
                 </div>
               </div>
+
+              {/* Opción Ocultar en la Landing Pública */}
+              <button
+                type="button"
+                onClick={() => setAlianzaForm(prev => ({ ...prev, oculto: !prev.oculto }))}
+                className={`w-full p-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer text-left ${
+                  alianzaForm.oculto
+                    ? 'bg-amber-50 border-amber-400 text-amber-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                    alianzaForm.oculto ? 'bg-amber-500 text-white' : 'bg-white text-slate-500 border border-slate-200'
+                  }`}>
+                    {alianzaForm.oculto ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </div>
+                  <div>
+                    <p className="text-xs font-black">
+                      {alianzaForm.oculto ? 'Logotipo oculto en la web (activo)' : 'Ocultar temporalmente en la web'}
+                    </p>
+                    <p className="text-[10px] text-slate-500 font-semibold">
+                      Conserva el logo guardado mientras se confirma la alianza.
+                    </p>
+                  </div>
+                </div>
+                <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
+                  alianzaForm.oculto ? 'bg-amber-500 text-white' : 'bg-emerald-100 text-emerald-800'
+                }`}>
+                  {alianzaForm.oculto ? 'Oculto' : 'Visible'}
+                </span>
+              </button>
 
               {/* Submit / Cancel buttons */}
               <div className="pt-4 border-t border-slate-100 flex justify-end space-x-3">

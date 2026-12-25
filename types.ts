@@ -492,6 +492,7 @@ export interface ConvencionAlianza {
   badge: string;
   icon?: string;
   logoUrl?: string;
+  oculto?: boolean;
 }
 
 export interface ConvencionCodigoDescuento {
