@@ -1745,40 +1745,8 @@ Pase Digital QR: https://clubdeleonesquetzaltenango.org/#/pase/${encodeURICompon
 
   return (
     <div className="bg-white rounded-3xl border border-slate-100 shadow-xl overflow-hidden">
-      {/* Sub Header Rediseñado: Título arriba + Navegación horizontal fluida a ancho completo */}
-      <div className="bg-slate-50/80 border-b border-slate-200/70 p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center space-x-2">
-              <Sparkles className="text-amber-500 shrink-0" size={22} />
-              <span>Configuración de la Convención D3</span>
-            </h2>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
-              Gestiona la base de pre-inscritos, proyecciones financieras, difusión masiva y contenidos web.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <span className={`inline-flex items-center gap-1.5 text-[11px] font-black px-3 py-1.5 rounded-full border ${
-              config.inscripcionesAbiertas !== false
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-rose-50 text-rose-800 border-rose-200'
-            }`}>
-              <span className={`w-2 h-2 rounded-full ${config.inscripcionesAbiertas !== false ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-              {config.inscripcionesAbiertas !== false ? 'Inscripciones Abiertas' : 'Inscripciones Cerradas'}
-            </span>
-            <a
-              href="/#/convencion"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-blue-900 bg-white hover:bg-blue-50 border border-slate-200 px-3 py-1.5 rounded-full transition-colors shadow-xs"
-            >
-              <ExternalLink size={12} />
-              <span>Ver Landing</span>
-            </a>
-          </div>
-        </div>
-
-        {/* Barra de Navegación Principal: 4 columnas en escritorio, 2x2 en móvil (sin scroll horizontal) */}
+      {/* Barra de Navegación Principal: 4 columnas en escritorio, 2x2 en móvil (compacta sin encabezado redundante) */}
+      <div className="bg-slate-50/80 border-b border-slate-200/70 p-3 sm:p-4">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
             type="button"
