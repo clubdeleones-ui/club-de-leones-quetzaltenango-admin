@@ -1937,15 +1937,10 @@ export default function Convencion() {
                 </div>
 
                 {/* Text Below the Square Slide */}
-                <div className="mt-2.5 sm:mt-3.5 text-center space-y-1 max-w-[116px] sm:max-w-[176px]">
+                <div className="mt-2.5 sm:mt-3.5 text-center max-w-[116px] sm:max-w-[176px]">
                   <h4 className="text-xs sm:text-sm font-extrabold text-slate-100 group-hover:text-yellow-300 transition-colors line-clamp-2 leading-tight">
                     {aliado.name}
                   </h4>
-                  {aliado.category && (
-                    <span className="inline-block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-300/90 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full truncate max-w-full">
-                      {aliado.category}
-                    </span>
-                  )}
                 </div>
               </div>
             ))}
